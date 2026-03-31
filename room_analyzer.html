@@ -1,0 +1,2038 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Room Analyzer">
+  <meta name="theme-color" content="#58a6ff">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <title>Room Analyzer</title>
+  <!-- SheetJS for Excel export -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.mini.min.js"></script>
+  <style>
+    :root {
+      --bg:      #0d1117;
+      --surface: #161b22;
+      --border:  #30363d;
+      --text:    #e6edf3;
+      --muted:   #8b949e;
+      --accent:  #58a6ff;
+      --warn:    #f0883e;
+      --ok:      #3fb950;
+      --err:     #ff7b72;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg); color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh; padding: 20px 24px;
+      max-width: 1100px; margin: 0 auto;
+    }
+    h1   { font-size: 1.25rem; font-weight: 600; }
+    .sub { color: var(--muted); font-size: 0.82rem; margin: 2px 0 18px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 8px; padding: 14px 16px; margin-bottom: 14px;
+    }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    button {
+      padding: 7px 16px; border: none; border-radius: 6px;
+      cursor: pointer; font-size: 0.88rem; font-weight: 500;
+      transition: opacity 0.15s;
+    }
+    button:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn-r  { background: #da3633; color: #fff; }  /* record — red */
+    .btn-s  { background: var(--border); color: var(--text); }
+    .btn-dl { background: var(--accent); color: #000; }
+    select {
+      background: var(--bg); border: 1px solid var(--border);
+      color: var(--text); padding: 6px 10px;
+      border-radius: 5px; font-size: 0.84rem;
+    }
+    label { font-size: 0.84rem; color: var(--muted);
+            display: flex; align-items: center; gap: 5px; }
+    #status {
+      margin-top: 10px; font-size: 0.83rem;
+      padding: 7px 11px; border-radius: 4px;
+      background: rgba(255,255,255,0.04);
+      color: var(--muted); transition: color 0.2s;
+    }
+    #status.recording { color: #da3633; }
+    #status.analyzing { color: var(--warn); }
+    #status.done      { color: var(--ok);  }
+    #status.error     {
+      color: var(--err);
+      background: rgba(255,123,114,0.1);
+      border: 1px solid rgba(255,123,114,0.3);
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+
+    /* Recording pulse dot */
+    @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:0.2 } }
+    .rec-dot {
+      display: inline-block; width: 9px; height: 9px;
+      border-radius: 50%; background: #da3633;
+      animation: pulse 1s ease-in-out infinite;
+      margin-right: 5px; vertical-align: middle;
+    }
+
+    canvas { display: block; width: 100%; }
+    .legend {
+      display: flex; gap: 18px; flex-wrap: wrap;
+      font-size: 0.78rem; color: var(--muted); margin-top: 8px;
+    }
+    .li { display: flex; align-items: center; gap: 6px; }
+    .sw { width: 18px; height: 3px; border-radius: 2px; }
+
+    .info { font-size: 0.8rem; color: var(--muted); line-height: 1.6; }
+    .info h3 { font-size: 0.85rem; color: var(--text); margin-bottom: 5px; }
+    .tag {
+      display: inline-block; padding: 2px 8px; border-radius: 12px;
+      font-size: 0.73rem; margin: 2px;
+      background: rgba(88,166,255,0.08); border: 1px solid rgba(88,166,255,0.28);
+      color: var(--accent);
+    }
+    .tip {
+      margin-top: 10px; padding: 10px 12px;
+      border-left: 3px solid var(--warn);
+      background: rgba(240,136,62,0.07); border-radius: 0 5px 5px 0;
+      font-size: 0.8rem;
+    }
+
+    .workflow {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0; font-size: 0.8rem; margin-bottom: 14px;
+    }
+    .wf-step {
+      background: var(--surface); border: 1px solid var(--border);
+      padding: 10px 12px; position: relative;
+    }
+    .wf-step:not(:last-child)::after {
+      content: '›'; position: absolute; right: -10px; top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted); font-size: 1.2rem; z-index: 1;
+    }
+    .wf-step:first-child { border-radius: 6px 0 0 6px; }
+    .wf-step:last-child  { border-radius: 0 6px 6px 0; }
+    .wf-num   { font-size: 0.7rem; color: var(--muted); }
+    .wf-label { font-weight: 500; color: var(--text); }
+    .wf-device { font-size: 0.72rem; color: var(--accent); margin-top: 2px; }
+    .wf-step.active { border-color: var(--accent); background: rgba(88,166,255,0.06); }
+
+    /* ── Mode tabs ──────────────────────────────────────────────────────────── */
+    .mode-tabs {
+      display: flex; gap: 0; margin-bottom: 14px;
+      border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+      align-self: flex-start;
+    }
+    .tab-btn {
+      padding: 7px 20px; border: none;
+      background: var(--surface); color: var(--muted);
+      font-size: 0.85rem; font-weight: 500; cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .tab-btn.active { background: var(--accent); color: #000; }
+    .tab-btn:not(:last-child) { border-right: 1px solid var(--border); }
+
+    /* ── THD result card ────────────────────────────────────────────────────── */
+    .thd-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; margin: 10px 0; }
+    .thd-table th { text-align: left; color: var(--muted); font-weight: 400; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+    .thd-table td { padding: 5px 8px; }
+    .thd-table tfoot td { padding-top: 8px; font-weight: 600; color: var(--text); }
+    .verdict-badge { display: inline-block; padding: 5px 14px; border-radius: 12px; font-weight: 600; font-size: 0.87rem; margin-top: 10px; }
+    .verdict-ok   { background: rgba(63,185,80,0.12);   border: 1px solid rgba(63,185,80,0.4);   color: var(--ok);   }
+    .verdict-warn { background: rgba(240,136,62,0.12);  border: 1px solid rgba(240,136,62,0.4);  color: var(--warn); }
+    .verdict-err  { background: rgba(255,123,114,0.12); border: 1px solid rgba(255,123,114,0.4); color: var(--err);  }
+
+    /* ── Sweep view toggle ───────────────────────────────────────────────────── */
+    #sweepViewToggle {
+      display: none; gap: 0; margin-bottom: 10px;
+      border: 1px solid var(--border); border-radius: 6px;
+      overflow: hidden; align-self: flex-start;
+    }
+    #sweepViewToggle.visible { display: flex; }
+    .view-btn {
+      padding: 5px 14px; border: none;
+      background: var(--surface); color: var(--muted);
+      font-size: 0.8rem; font-weight: 500; cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .view-btn.active { background: var(--border); color: var(--text); }
+    .view-btn:not(:last-child) { border-right: 1px solid var(--border); }
+
+    /* ── Mobile / iPhone ─────────────────────────────────────────────────────── */
+    @media (max-width: 640px) {
+      body { padding: 14px 14px env(safe-area-inset-bottom); }
+      h1   { font-size: 1.1rem; }
+      .sub { margin-bottom: 12px; }
+      .workflow {
+        grid-template-columns: repeat(2, 1fr);
+        margin-bottom: 10px;
+      }
+      .wf-step:not(:last-child)::after { display: none; }
+      .wf-step:first-child  { border-radius: 6px 0 0 0; }
+      .wf-step:nth-child(2) { border-radius: 0 6px 0 0; }
+      .wf-step:nth-child(3) { border-radius: 0 0 0 6px; }
+      .wf-step:last-child   { border-radius: 0 0 6px 0; }
+      .card { padding: 12px 12px; }
+      .row  { flex-direction: column; align-items: stretch; }
+      .row > * { width: 100%; }
+      button { min-height: 48px; font-size: 1rem; border-radius: 8px; }
+      select { min-height: 44px; font-size: 0.95rem; }
+      label  { min-height: 36px; font-size: 0.9rem; }
+      #status { font-size: 0.85rem; }
+      .legend { gap: 10px; font-size: 0.74rem; }
+      .tip    { font-size: 0.78rem; }
+    }
+  </style>
+</head>
+<body>
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+    <h1>Room Analyzer</h1>
+    <a href="index.html" style="font-size:0.8rem;color:var(--muted);text-decoration:none;background:var(--surface);border:1px solid var(--border);padding:5px 12px;border-radius:6px">🏠 Accueil</a>
+  </div>
+  <p class="sub">Réponse en fréquence (sweep) · Test THD · Test IMD</p>
+
+  <div class="mode-tabs">
+    <button class="tab-btn active" id="tabSweep" onclick="setMode('sweep')">Réponse en fréquence</button>
+    <button class="tab-btn"        id="tabTHD"   onclick="setMode('thd')">Test THD</button>
+    <button class="tab-btn"        id="tabIMD"   onclick="setMode('imd')">Test IMD</button>
+  </div>
+
+  <!-- Workflow steps -->
+  <div class="workflow">
+    <div class="wf-step" id="wf0">
+      <div class="wf-num">1</div>
+      <div class="wf-label">Start Recording</div>
+      <div class="wf-device">📱 iPhone (this page)</div>
+    </div>
+    <div class="wf-step" id="wf1">
+      <div class="wf-num">2</div>
+      <div class="wf-label">Play Sweep</div>
+      <div class="wf-device">🤖 Android → amp</div>
+    </div>
+    <div class="wf-step" id="wf2">
+      <div class="wf-num">3</div>
+      <div class="wf-label">Stop &amp; Analyze</div>
+      <div class="wf-device">📱 iPhone (after sweep)</div>
+    </div>
+    <div class="wf-step" id="wf3">
+      <div class="wf-num">4</div>
+      <div class="wf-label">View results</div>
+      <div class="wf-device">📱 iPhone</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <button id="btnRecord"  class="btn-r">⏺ Start Recording</button>
+      <button id="btnStop"    class="btn-s" disabled>⏹ Stop &amp; Analyze</button>
+      <button id="btnDownload" class="btn-dl" disabled>↓ PNG</button>
+      <button id="btnExcel"    class="btn-dl" disabled style="background:#3fb950">↓ Excel</button>
+      <select id="smoothSel">
+        <option value="3">1/3 oct smoothing</option>
+        <option value="6" selected>1/6 oct smoothing</option>
+        <option value="12">1/12 oct smoothing</option>
+        <option value="0">No smoothing</option>
+      </select>
+      <label><input type="checkbox" id="cbModes" checked> Room modes</label>
+      <label><input type="checkbox" id="cbRaw"   checked> Raw</label>
+    </div>
+    <div id="status">Place le micro au point d'écoute · ⏺ Start Recording · puis joue le sweep sur Android</div>
+  </div>
+
+  <div class="card" style="padding: 12px 14px;">
+    <div id="sweepViewToggle">
+      <button class="view-btn active" id="vbFreq"        onclick="setSweepView('freq')">📈 Réponse en fréquence</button>
+      <button class="view-btn"        id="vbETC"         onclick="setSweepView('etc')">⏱ ETC</button>
+      <button class="view-btn"        id="vbSpectrogram" onclick="setSweepView('spectrogram')">🌊 Spectrogramme</button>
+    </div>
+    <canvas id="plot" height="420"></canvas>
+    <div class="legend">
+      <div class="li"><div class="sw" style="background:#58a6ff;height:2.5px"></div>Smoothed response</div>
+      <div class="li"><div class="sw" style="background:rgba(88,166,255,0.2);width:22px"></div>Raw response</div>
+      <div class="li"><div class="sw" style="background:rgba(240,136,62,0.5);width:22px"></div>Midrange 800–4 kHz</div>
+      <div class="li"><div class="sw" style="background:rgba(88,166,255,0.5);border-top:1px dashed rgba(88,166,255,0.7)"></div>Room modes</div>
+      <div class="li"><div style="width:8px;height:8px;border-radius:50%;background:#f0883e;flex-shrink:0"></div>Detected peaks (80 Hz–15 kHz)</div>
+    </div>
+  </div>
+
+  <div class="card" id="thdResultCard" style="display:none">
+    <div id="thdResultContent">
+      <div class="info" style="color:var(--muted)">Les résultats THD apparaîtront ici.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="info">
+      <h3>Modes de pièce — alcôve 3.5 m × 2.0 m · baie 2.6 m × 2.0 m · plafond 2.4 m</h3>
+      <div id="modeList" style="margin-bottom:8px"></div>
+      <p>Les pics à ces fréquences correspondent à des résonances modales. Le pic à <b>214 Hz</b> est une double résonance (alcôve quart-onde + plafond).</p>
+      <div class="tip">
+        <b>Diagnostic :</b> La bosse 50–150 Hz (empilement de modes : alcôve 43 Hz, largeur 49/98 Hz, plafond 71 Hz, baie 86 Hz) est le problème dominant.
+        La dureté en médium-aigu vient des réflexions précoces sur les 3 surfaces vitrées (alcôve). Utiliser l'onglet <b>Test THD</b> pour tester la distorsion de l'ampli near-field.
+      </div>
+    </div>
+  </div>
+
+  <script>
+  'use strict';
+
+  // ─── Constants — must match sweep_generator.html ────────────────────────────
+  const F1        = 20;
+  const F2        = 20000;
+  const SWEEP_DUR = 5.5;    // s
+  const CLICK_DUR = 0.030;  // s
+  const PAUSE_DUR = 1.200;  // s — silence between click and sweep
+  const TAIL_DUR  = 0.800;  // s
+  const EXTRACT_DUR = SWEEP_DUR + TAIL_DUR + 0.2;
+
+  // ── THD sequence constants (must match sweep_generator.html) ────────────────
+  const THD_FREQS    = [200, 500, 1000, 2000, 5000];
+  const THD_TONE_DUR = 3.0;
+  const THD_GAP_DUR  = 0.5;
+
+  // ── IMD constants (must match sweep_generator.html) ──────────────────────────
+  const IMD_PRESETS = [
+    { f1:  60, f2:  7000, ratio: 4, label: 'SMPTE 60+7k Hz' },
+    { f1:  80, f2:  1000, ratio: 4, label: 'Orchestre 80+1k Hz' },
+    { f1: 250, f2:  3000, ratio: 4, label: 'Médium 250+3k Hz' },
+  ];
+  const IMD_TONE_DUR = 4.0;
+  const IMD_GAP_DUR  = 0.5;
+
+  // ─── Room modes — alcôve 3.5×2.0m (quart-onde), baie 2.6×2.0m, plafond 2.4m ─
+  const roomModes = [
+    { f:  43, label: 'D₁ alcôve quart-onde (2.0m)' },
+    { f:  49, label: 'L₁ largeur alcôve (3.5m)' },
+    { f:  66, label: 'B₁ baie largeur (2.6m)' },
+    { f:  71, label: 'V₁ plafond (2.4m)' },
+    { f:  86, label: 'D₁ baie profondeur (2.0m)' },
+    { f:  98, label: 'L₂ largeur alcôve (3.5m)' },
+    { f: 129, label: 'D₂ alcôve quart-onde (2.0m)' },
+    { f: 132, label: 'B₂ baie largeur (2.6m)' },
+    { f: 143, label: 'V₂ plafond (2.4m)' },
+    { f: 147, label: 'L₃ largeur alcôve (3.5m)' },
+    { f: 172, label: 'D₂ baie profondeur' },
+    { f: 196, label: 'L₄ largeur alcôve (3.5m)' },
+    { f: 214, label: '⚠ DOUBLE RÉSONANCE : D₃ alcôve + V₃ plafond' },
+  ];
+
+  const modeListEl = document.getElementById('modeList');
+  roomModes.forEach(m => {
+    const t = document.createElement('span');
+    t.className = 'tag';
+    t.textContent = `${m.f} Hz`;
+    modeListEl.appendChild(t);
+  });
+
+  // ─── Reference signal generation (at laptop sample rate) ─────────────────────
+  function makeLogSweep(sr) {
+    const n = Math.floor(sr * SWEEP_DUR);
+    const L = SWEEP_DUR / Math.log(F2 / F1);
+    const buf = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / sr;
+      buf[i] = Math.sin(2 * Math.PI * F1 * L * (Math.exp(t / L) - 1));
+    }
+    return buf;
+  }
+
+  function makeInverseFilter(sr) {
+    // Time-reversed sweep * amplitude envelope that whitens the log-sweep spectrum
+    const n = Math.floor(sr * SWEEP_DUR);
+    const L = SWEEP_DUR / Math.log(F2 / F1);
+    const inv = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const j = n - 1 - i;
+      const t = j / sr;
+      inv[i] = Math.exp(-t / L) * Math.sin(2 * Math.PI * F1 * L * (Math.exp(t / L) - 1));
+    }
+    return inv;
+  }
+
+  // ─── Sync click detection ─────────────────────────────────────────────────────
+  // Returns sample index of sync click onset, or -1 if not found.
+  function findSyncClick(recording, sr) {
+    const winN = Math.floor(sr * 0.020); // 20 ms window
+
+    // Noise floor: RMS over first 300 ms (before anything plays)
+    const noiseWindowCount = Math.max(1, Math.floor(0.300 * sr / winN));
+    let noiseSum = 0;
+    for (let w = 0; w < noiseWindowCount; w++) {
+      let e = 0;
+      const end = Math.min((w + 1) * winN, recording.length);
+      for (let i = w * winN; i < end; i++) e += recording[i] ** 2;
+      noiseSum += Math.sqrt(e / winN);
+    }
+    const noiseFloor = noiseSum / noiseWindowCount;
+    const threshold  = Math.max(noiseFloor * 8, 0.005); // at least 0.5% FS
+
+    // Scan for first window significantly above noise floor
+    const maxSearch = Math.floor(recording.length / winN) - 1;
+    for (let w = noiseWindowCount; w < maxSearch; w++) {
+      let e = 0;
+      for (let i = w * winN; i < (w + 1) * winN; i++) e += recording[i] ** 2;
+      if (Math.sqrt(e / winN) > threshold) return w * winN;
+    }
+    return -1;
+  }
+
+  // ─── FFT (Cooley-Tukey radix-2 DIT) ──────────────────────────────────────────
+  function nextPow2(n) { let p = 1; while (p < n) p <<= 1; return p; }
+
+  function fftInPlace(re, im) {
+    const n = re.length;
+    let j = 0;
+    for (let i = 1; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        let t = re[i]; re[i] = re[j]; re[j] = t;
+            t = im[i]; im[i] = im[j]; im[j] = t;
+      }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const half = len >> 1;
+      const ang  = -Math.PI / half;
+      const wR = Math.cos(ang), wI = Math.sin(ang);
+      for (let i = 0; i < n; i += len) {
+        let cR = 1, cI = 0;
+        for (let k = 0; k < half; k++) {
+          const uR = re[i+k], uI = im[i+k];
+          const vR = re[i+k+half]*cR - im[i+k+half]*cI;
+          const vI = re[i+k+half]*cI + im[i+k+half]*cR;
+          re[i+k]      = uR+vR;  im[i+k]      = uI+vI;
+          re[i+k+half] = uR-vR;  im[i+k+half] = uI-vI;
+          const nc = cR*wR - cI*wI; cI = cR*wI + cI*wR; cR = nc;
+        }
+      }
+    }
+  }
+
+  // ─── Deconvolution via OfflineAudioContext ────────────────────────────────────
+  async function deconvolveNative(signal, kernel, sr) {
+    const outLen = signal.length + kernel.length - 1;
+    const ctx = new OfflineAudioContext(1, outLen, sr);
+
+    const sigBuf = ctx.createBuffer(1, signal.length, sr);
+    sigBuf.getChannelData(0).set(signal);
+    const kerBuf = ctx.createBuffer(1, kernel.length, sr);
+    kerBuf.getChannelData(0).set(kernel);
+
+    const src  = ctx.createBufferSource();
+    src.buffer = sigBuf;
+    const conv = ctx.createConvolver();
+    conv.normalize = false;
+    conv.buffer = kerBuf;
+
+    src.connect(conv);
+    conv.connect(ctx.destination);
+    src.start(0);
+
+    const rendered = await ctx.startRendering();
+    return rendered.getChannelData(0);
+  }
+
+  // ─── IR → frequency response ──────────────────────────────────────────────────
+  function irToFreqResp(ir, sr) {
+    // Find peak (direct sound)
+    let peakIdx = 0, peakVal = 0;
+    for (let i = 0; i < ir.length; i++) {
+      if (Math.abs(ir[i]) > peakVal) { peakVal = Math.abs(ir[i]); peakIdx = i; }
+    }
+
+    // Hann-windowed segment: 2 ms pre, 300 ms post
+    const start  = Math.max(0, peakIdx - Math.floor(sr * 0.002));
+    const end    = Math.min(ir.length, peakIdx + Math.floor(sr * 0.300));
+    const winLen = end - start;
+
+    const n  = nextPow2(winLen);
+    const re = new Float64Array(n);
+    const im = new Float64Array(n);
+
+    for (let i = 0; i < winLen; i++) {
+      const w = 0.5 * (1 - Math.cos(2 * Math.PI * i / winLen));
+      re[i] = ir[start + i] * w;
+    }
+
+    fftInPlace(re, im);
+
+    const freqs = [], mags = [];
+    for (let i = 1; i < n / 2; i++) {
+      const f = i * sr / n;
+      if (f < 15 || f > 22000) continue;
+      const mag = Math.sqrt(re[i]*re[i] + im[i]*im[i]);
+      freqs.push(f);
+      mags.push(mag > 1e-12 ? 20 * Math.log10(mag) : -120);
+    }
+
+    return { freqs, mags, peakIdx, peakMs: (peakIdx / sr * 1000).toFixed(1) };
+  }
+
+  // ─── 1/N octave smoothing ────────────────────────────────────────────────────
+  function smoothOct(freqs, mags, n) {
+    if (n === 0) return [...mags];
+    const factor = Math.pow(2, 0.5 / n);
+    return freqs.map((f, i) => {
+      const lo = f / factor, hi = f * factor;
+      let sum = 0, cnt = 0;
+      for (let j = 0; j < freqs.length; j++) {
+        if (freqs[j] >= lo && freqs[j] <= hi) { sum += mags[j]; cnt++; }
+      }
+      return cnt > 0 ? sum / cnt : mags[i];
+    });
+  }
+
+  // ─── Drawing ──────────────────────────────────────────────────────────────────
+  const FMIN = 20, FMAX = 20000;
+  const PAD    = { t: 30, r: 22, b: 50, l: 62 };
+  const GRID_F  = [20,30,50,100,200,300,500,1000,2000,3000,5000,10000,20000];
+  const LABEL_F = [20,50,100,200,500,1000,2000,5000,10000,20000];
+
+  function fToX(f, pw) { return PAD.l + Math.log10(f/FMIN) / Math.log10(FMAX/FMIN) * pw; }
+
+  // ─── Reference level: median over log-spaced samples in [fLo, fHi] ──────────
+  function logRangeMedian(freqs, values, fLo = 300, fHi = 2000, N = 200) {
+    const pts = [];
+    for (let k = 0; k < N; k++) {
+      const f = fLo * Math.pow(fHi / fLo, k / (N - 1));
+      let idx = 0, best = Infinity;
+      for (let j = 0; j < freqs.length; j++) {
+        const d = Math.abs(freqs[j] - f);
+        if (d < best) { best = d; idx = j; }
+      }
+      if (values[idx] > -100) pts.push(values[idx]);
+    }
+    pts.sort((a, b) => a - b);
+    return pts[Math.floor(pts.length / 2)] || 0;
+  }
+
+  // ─── Peak detection ──────────────────────────────────────────────────────────
+  // Finds prominent local maxima in normS[] between fLo and fHi.
+  // Uses greedy selection: take the highest remaining peak, then
+  // suppress everything within minSepOct octaves, repeat.
+  function findPeaks(freqs, normS, fLo = 80, fHi = 15000, minSepOct = 0.28) {
+    // local maximum: higher than all bins within ±0.12 octave
+    const candidates = [];
+    for (let i = 0; i < freqs.length; i++) {
+      if (freqs[i] < fLo || freqs[i] > fHi) continue;
+      const lo = freqs[i] / Math.pow(2, 0.12);
+      const hi = freqs[i] * Math.pow(2, 0.12);
+      let isMax = true;
+      for (let j = 0; j < freqs.length; j++) {
+        if (freqs[j] >= lo && freqs[j] <= hi && normS[j] > normS[i]) { isMax = false; break; }
+      }
+      if (isMax) candidates.push({ f: freqs[i], db: normS[i] });
+    }
+    candidates.sort((a, b) => b.db - a.db);
+    const minRatio = Math.pow(2, minSepOct);
+    const result   = [];
+    for (const c of candidates) {
+      if (c.db < -25) break;
+      if (!result.some(r => Math.max(c.f, r.f) / Math.min(c.f, r.f) < minRatio))
+        result.push(c);
+    }
+    return result.sort((a, b) => a.f - b.f);
+  }
+
+  // ─── Drawing ──────────────────────────────────────────────────────────────────
+  function drawPlot(canvas, freqs, mags, smoothN, showModes, showRaw) {
+    const dpr = window.devicePixelRatio || 1;
+    const W   = canvas.parentElement.clientWidth;
+    const H   = W < 500 ? 300 : 440;
+    canvas.width  = W * dpr; canvas.height = H * dpr;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const pw = W - PAD.l - PAD.r;
+    const ph = H - PAD.t - PAD.b;
+
+    // ── Pre-compute data so we can auto-scale the Y axis ─────────────────────
+    let smoothed = [], normR = [], normS = [], peaks = [];
+    let dbMin = -35, dbMax = 25;   // sensible defaults for empty plot
+
+    if (freqs.length > 0) {
+      smoothed = smoothOct(freqs, mags, smoothN);
+
+      // Reference level = median of 300–2000 Hz (log-spaced).
+      // This range is the most reliable part of a laptop mic and
+      // is where room + speaker response tends to be flattest.
+      const med = logRangeMedian(freqs, smoothed, 300, 2000);
+      normR = mags.map(v => v - med);
+      normS = smoothed.map(v => v - med);
+
+      // Auto-scale Y to fit the 80–15 kHz analysis window
+      const inRange = normS.filter((v, i) => freqs[i] >= 80 && freqs[i] <= 15000 && v > -80);
+      if (inRange.length > 0) {
+        const hi  = Math.max(...inRange);
+        const lo  = Math.min(...inRange);
+        const span = Math.max(40, hi - lo + 12);
+        dbMax = Math.ceil((hi + 6) / 5) * 5;
+        dbMin = dbMax - span;
+      }
+
+      peaks = findPeaks(freqs, normS, 80, 15000);
+    }
+
+    // Dynamic Y conversion (must be after dbMin/dbMax are set)
+    const dToY  = db => PAD.t + ph - (db - dbMin) / (dbMax - dbMin) * ph;
+    const clamp = db => Math.max(PAD.t, Math.min(PAD.t + ph, dToY(db)));
+
+    // ── Background ───────────────────────────────────────────────────────────
+    ctx.fillStyle = '#0d1117';
+    ctx.fillRect(0, 0, W, H);
+
+    // Analysis window 80–15 kHz: subtle highlight
+    const xA  = fToX(80,    pw), xB  = fToX(15000, pw);
+    ctx.fillStyle = 'rgba(88,166,255,0.03)';
+    ctx.fillRect(xA, PAD.t, xB - xA, ph);
+
+    // Midrange 800–4 kHz: orange tint
+    const x800 = fToX(800, pw), x4k = fToX(4000, pw);
+    ctx.fillStyle = 'rgba(240,136,62,0.07)';
+    ctx.fillRect(x800, PAD.t, x4k - x800, ph);
+
+    // ── Horizontal grid ───────────────────────────────────────────────────────
+    const gridStep = (dbMax - dbMin) <= 45 ? 5 : 10;
+    const gridStart = Math.ceil(dbMin / gridStep) * gridStep;
+    for (let db = gridStart; db <= dbMax; db += gridStep) {
+      const y = dToY(db);
+      ctx.strokeStyle = db === 0 ? '#383e47' : '#1e2430';
+      ctx.lineWidth   = db === 0 ? 1.5 : 1;
+      ctx.beginPath(); ctx.moveTo(PAD.l, y); ctx.lineTo(PAD.l + pw, y); ctx.stroke();
+      ctx.fillStyle   = '#6e7681';
+      ctx.font        = '11px monospace'; ctx.textAlign = 'right';
+      ctx.fillText((db > 0 ? '+' : '') + db, PAD.l - 8, y + 4);
+    }
+    ctx.save();
+    ctx.fillStyle = '#6e7681'; ctx.font = '11px system-ui'; ctx.textAlign = 'center';
+    ctx.translate(14, PAD.t + ph / 2); ctx.rotate(-Math.PI / 2);
+    ctx.fillText('Level (dB, ref 300–2000 Hz)', 0, 0);
+    ctx.restore();
+
+    // ── Vertical grid ─────────────────────────────────────────────────────────
+    GRID_F.forEach(f => {
+      const x = fToX(f, pw);
+      ctx.strokeStyle = '#1e2430'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, PAD.t); ctx.lineTo(x, PAD.t + ph); ctx.stroke();
+      if (LABEL_F.includes(f)) {
+        ctx.fillStyle = '#6e7681'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
+        ctx.fillText(f >= 1000 ? f / 1000 + 'k' : f, x, PAD.t + ph + 17);
+      }
+    });
+    ctx.fillStyle = '#6e7681'; ctx.font = '11px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('Frequency (Hz)', PAD.l + pw / 2, H - 8);
+
+    // Analysis range bracket labels
+    ctx.fillStyle = 'rgba(88,166,255,0.4)';
+    ctx.font = '9px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('80 Hz', xA, PAD.t - 4);
+    ctx.fillText('15 kHz', xB, PAD.t - 4);
+
+    // ── Room mode markers ─────────────────────────────────────────────────────
+    if (showModes) {
+      const drawn = new Set();
+      roomModes.forEach(m => {
+        const k = Math.round(m.f); if (drawn.has(k)) return; drawn.add(k);
+        const x = fToX(m.f, pw);
+        if (x < PAD.l || x > PAD.l + pw) return;
+        ctx.strokeStyle = 'rgba(88,166,255,0.3)'; ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(x, PAD.t); ctx.lineTo(x, PAD.t + ph); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(88,166,255,0.45)';
+        ctx.font = '9px monospace'; ctx.textAlign = 'center';
+        ctx.fillText(Math.round(m.f), x, PAD.t + 20);
+      });
+    }
+
+    ctx.fillStyle = 'rgba(240,136,62,0.45)';
+    ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('Midrange', (x800 + x4k) / 2, PAD.t + ph - 8);
+
+    // ── Border ────────────────────────────────────────────────────────────────
+    ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1;
+    ctx.strokeRect(PAD.l, PAD.t, pw, ph);
+
+    if (freqs.length === 0) return;
+
+    // ── Raw curve (low opacity) ───────────────────────────────────────────────
+    if (showRaw) {
+      ctx.strokeStyle = 'rgba(88,166,255,0.18)'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      let first = true;
+      for (let i = 0; i < freqs.length; i++) {
+        if (freqs[i] < FMIN || freqs[i] > FMAX) continue;
+        const x = fToX(freqs[i], pw), y = clamp(normR[i]);
+        first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false;
+      }
+      ctx.stroke();
+    }
+
+    // ── Smoothed curve ────────────────────────────────────────────────────────
+    ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    let first = true;
+    for (let i = 0; i < freqs.length; i++) {
+      if (freqs[i] < FMIN || freqs[i] > FMAX) continue;
+      const x = fToX(freqs[i], pw), y = clamp(normS[i]);
+      first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false;
+    }
+    ctx.stroke();
+
+    // ── Peak annotations ─────────────────────────────────────────────────────
+    peaks.forEach(p => {
+      const x = fToX(p.f, pw);
+      const y = clamp(p.db);
+
+      // Vertical tick line from peak down
+      ctx.strokeStyle = 'rgba(240,136,62,0.5)'; ctx.lineWidth = 1;
+      ctx.setLineDash([2, 3]);
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, PAD.t + ph); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Dot
+      ctx.fillStyle = '#f0883e';
+      ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
+
+      // Frequency label (Hz or kHz)
+      const label = p.f >= 1000
+        ? (p.f / 1000).toFixed(p.f < 10000 ? 1 : 0).replace(/\.0$/, '') + 'k'
+        : Math.round(p.f) + '';
+      ctx.fillStyle = '#f0883e';
+      ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(label, x, Math.max(PAD.t + 14, y - 7));
+    });
+  }
+
+  // ─── Mode switching ───────────────────────────────────────────────────────────
+  let currentMode = 'sweep';
+
+  function setMode(m) {
+    currentMode = m;
+    document.getElementById('tabSweep').classList.toggle('active', m === 'sweep');
+    document.getElementById('tabTHD').classList.toggle('active',   m === 'thd');
+    document.getElementById('tabIMD').classList.toggle('active',   m === 'imd');
+    document.getElementById('thdResultCard').style.display = 'none';
+    document.getElementById('sweepViewToggle').classList.remove('visible');
+    if (m === 'sweep') {
+      document.getElementById('wf1').querySelector('.wf-label').textContent  = 'Play Sweep';
+      document.getElementById('wf1').querySelector('.wf-device').textContent = '🤖 Android → amp';
+      document.getElementById('wf2').querySelector('.wf-label').textContent  = 'Stop & Analyze';
+      setStatus('Place le micro au point d\'écoute · ⏺ Start Recording · puis joue le sweep sur Android', '');
+    } else if (m === 'thd') {
+      document.getElementById('wf1').querySelector('.wf-label').textContent  = 'Jouer ton pur';
+      document.getElementById('wf1').querySelector('.wf-device').textContent = '📱 sweep_generator';
+      document.getElementById('wf2').querySelector('.wf-label').textContent  = 'Stop & THD';
+      setStatus('Micro à 10 cm du driver · ⏺ Start Recording · puis joue un ton depuis sweep_generator', '');
+    } else {
+      document.getElementById('wf1').querySelector('.wf-label').textContent  = 'Jouer séquence IMD';
+      document.getElementById('wf1').querySelector('.wf-device').textContent = '📱 sweep_generator';
+      document.getElementById('wf2').querySelector('.wf-label').textContent  = 'Stop & IMD';
+      setStatus('Micro à 10 cm du driver · ⏺ Start Recording · puis lance la séquence IMD sur sweep_generator', '');
+    }
+    if (!isRecording) { setStep(0); btnRecord.disabled = false; btnStop.disabled = true; }
+  }
+
+  // ─── THD analysis — core (operates on a pre-sliced segment) ─────────────────
+  function analyzeTHDCore(data, sr) {
+    if (data.length < Math.floor(sr * 1.0))
+      throw new Error('Segment trop court');
+
+    const frameSize = Math.min(nextPow2(Math.floor(sr * 0.5)), 32768);
+    const hop       = Math.floor(frameSize * 0.5);
+    const avgMag    = new Float64Array(frameSize / 2);
+    let   nFrames   = 0;
+    for (let s = 0; s + frameSize <= data.length && nFrames < 8; s += hop, nFrames++) {
+      const re = new Float64Array(frameSize);
+      const im = new Float64Array(frameSize);
+      for (let i = 0; i < frameSize; i++) {
+        const w = 0.5 * (1 - Math.cos(2 * Math.PI * i / (frameSize - 1)));
+        re[i] = data[s + i] * w;
+      }
+      fftInPlace(re, im);
+      for (let i = 0; i < frameSize / 2; i++)
+        avgMag[i] += Math.sqrt(re[i] ** 2 + im[i] ** 2);
+    }
+    for (let i = 0; i < avgMag.length; i++) avgMag[i] /= nFrames;
+
+    const bLo = Math.max(1, Math.floor(50 * frameSize / sr));
+    const bHi = Math.ceil(8000 * frameSize / sr);
+    let peakBin = bLo;
+    for (let i = bLo + 1; i <= bHi; i++)
+      if (avgMag[i] > avgMag[peakBin]) peakBin = i;
+    const f0 = peakBin * sr / frameSize;
+    const A1 = avgMag[peakBin];
+    if (A1 < 1e-10) throw new Error('Signal trop faible — rapprocher le micro');
+
+    const searchHW = Math.max(2, Math.round(frameSize * 20 / sr));
+    const harmonics = [];
+    for (let h = 2; h <= 5; h++) {
+      const tf = f0 * h;
+      if (tf > sr / 2 * 0.95) break;
+      const cb = Math.round(tf * frameSize / sr);
+      let mb = Math.max(1, cb - searchHW);
+      for (let i = mb + 1; i <= Math.min(avgMag.length - 1, cb + searchHW); i++)
+        if (avgMag[i] > avgMag[mb]) mb = i;
+      const Ah = avgMag[mb];
+      harmonics.push({ h, freq: tf, amp: Ah,
+        dBbelow: 20 * Math.log10(Math.max(Ah, 1e-12) / A1) });
+    }
+    const thd = Math.sqrt(harmonics.reduce((s, hk) => s + hk.amp ** 2, 0)) / A1 * 100;
+
+    // ── Signal quality checks ──────────────────────────────────────────────────
+    // RMS level of raw input (dBFS) — low value = mic too far or wrong driver
+    let rmsSum = 0;
+    for (let i = 0; i < data.length; i++) rmsSum += data[i] ** 2;
+    const signalDbfs = 20 * Math.log10(Math.sqrt(rmsSum / data.length) + 1e-10);
+
+    // SNR: ratio of peak bin to average of non-harmonic bins
+    const harmonicBins = new Set([peakBin, ...harmonics.map(hk => Math.round(hk.freq * frameSize / sr))]);
+    let noiseSum = 0, noiseCnt = 0;
+    for (let i = bLo; i <= bHi; i++) {
+      if (!harmonicBins.has(i)) { noiseSum += avgMag[i]; noiseCnt++; }
+    }
+    const noiseFloor  = noiseCnt > 0 ? noiseSum / noiseCnt : 0;
+    const snrDb       = 20 * Math.log10(A1 / Math.max(noiseFloor, 1e-12));
+    // Artifact if signal weak AND THD high — typically wrong driver or mic too far
+    const isArtifact  = signalDbfs < -42 && thd > 3 && snrDb < 30;
+
+    const pLo = Math.max(10, f0 * 0.3), pHi = Math.min(f0 * 6.5, sr / 2 * 0.95);
+    const freqBins = [], magBins = [];
+    for (let i = 1; i < avgMag.length; i++) {
+      const f = i * sr / frameSize;
+      if (f < pLo) continue; if (f > pHi) break;
+      freqBins.push(f);
+      magBins.push(Math.max(-100, 20 * Math.log10(Math.max(avgMag[i], 1e-12) / A1)));
+    }
+    return { f0, A1, harmonics, thd, freqBins, magBins, frames: nFrames, signalDbfs, snrDb, isArtifact };
+  }
+
+  // ─── THD analysis — single sustained tone (user-recorded) ────────────────────
+  function analyzeTHD(recording, sr) {
+    const data = recording.slice(Math.floor(0.5 * sr));
+    if (data.length < Math.floor(sr * 1.5))
+      throw new Error('Trop court — maintenir le ton ≥ 3 s et réessayer');
+    return analyzeTHDCore(data, sr);
+  }
+
+  // ─── THD analysis — 5-tone sequence (sync-click timed) ───────────────────────
+  function analyzeTHDSequence(recording, sr, syncSample) {
+    const clickS = Math.floor(sr * CLICK_DUR);
+    const gapS   = Math.floor(sr * THD_GAP_DUR);
+    const toneS  = Math.floor(sr * THD_TONE_DUR);
+    const skipS  = Math.floor(sr * 0.3); // skip 300 ms onset of each tone
+
+    const results = [];
+    let pos = syncSample + clickS + gapS;
+    for (const freq of THD_FREQS) {
+      const seg = recording.slice(pos + skipS, pos + toneS - Math.floor(sr * 0.1));
+      try {
+        results.push({ freq, ok: true, ...analyzeTHDCore(seg, sr) });
+      } catch(e) {
+        results.push({ freq, ok: false, error: e.message, thd: 0, harmonics: [] });
+      }
+      pos += toneS + gapS;
+    }
+    return results;
+  }
+
+  // ─── IMD analysis — core ──────────────────────────────────────────────────────
+  function analyzeIMDCore(data, sr, f1, f2) {
+    if (data.length < Math.floor(sr * 1.0))
+      throw new Error('Segment trop court');
+
+    const frameSize = Math.min(nextPow2(Math.floor(sr * 0.5)), 32768);
+    const hop       = Math.floor(frameSize * 0.5);
+    const avgMag    = new Float64Array(frameSize / 2);
+    let   nFrames   = 0;
+    for (let s = 0; s + frameSize <= data.length && nFrames < 8; s += hop, nFrames++) {
+      const re = new Float64Array(frameSize);
+      const im = new Float64Array(frameSize);
+      for (let i = 0; i < frameSize; i++) {
+        const w = 0.5 * (1 - Math.cos(2 * Math.PI * i / (frameSize - 1)));
+        re[i] = data[s + i] * w;
+      }
+      fftInPlace(re, im);
+      for (let i = 0; i < frameSize / 2; i++)
+        avgMag[i] += Math.sqrt(re[i] ** 2 + im[i] ** 2);
+    }
+    for (let i = 0; i < avgMag.length; i++) avgMag[i] /= nFrames;
+
+    const hw = Math.max(2, Math.round(frameSize * 15 / sr));
+    function peakNear(fc) {
+      const cb = Math.round(fc * frameSize / sr);
+      let mb = Math.max(1, cb - hw);
+      for (let i = mb + 1; i <= Math.min(avgMag.length - 1, cb + hw); i++)
+        if (avgMag[i] > avgMag[mb]) mb = i;
+      return { freq: mb * sr / frameSize, amp: avgMag[mb] };
+    }
+
+    const p1 = peakNear(f1), p2 = peakNear(f2);
+    const A1 = p1.amp, A2 = p2.amp;
+    if (A2 < 1e-10) throw new Error('Signal trop faible — rapprocher le micro');
+
+    // SMPTE sidebands: f2 ± n*f1 for n=1,2,3
+    const sidebands = [];
+    for (let n = 1; n <= 3; n++) {
+      const fM = f2 - n * f1, fP = f2 + n * f1;
+      if (fM > 20 && fM < sr / 2 * 0.95 && Math.abs(fM - f1) > f1 * 0.3)
+        sidebands.push({ label: `f₂−${n}f₁`, f: fM, ...peakNear(fM) });
+      if (fP > 20 && fP < sr / 2 * 0.95)
+        sidebands.push({ label: `f₂+${n}f₁`, f: fP, ...peakNear(fP) });
+    }
+    sidebands.forEach(p => {
+      p.dBbelow = 20 * Math.log10(Math.max(p.amp, 1e-12) / A2);
+    });
+
+    const imdSmpte = Math.sqrt(sidebands.reduce((s, p) => s + p.amp ** 2, 0)) / A2 * 100;
+
+    let rmsSum = 0;
+    for (let i = 0; i < data.length; i++) rmsSum += data[i] ** 2;
+    const signalDbfs = 20 * Math.log10(Math.sqrt(rmsSum / data.length) + 1e-10);
+
+    return { f1: p1.freq, f2: p2.freq, A1, A2, sidebands, imdSmpte, frames: nFrames, signalDbfs };
+  }
+
+  // ─── IMD analysis — 3-preset sequence ─────────────────────────────────────────
+  function analyzeIMDSequence(recording, sr, syncSample) {
+    const clickS = Math.floor(sr * CLICK_DUR);
+    const gapS   = Math.floor(sr * IMD_GAP_DUR);
+    const toneS  = Math.floor(sr * IMD_TONE_DUR);
+    const skipS  = Math.floor(sr * 0.3);
+
+    const results = [];
+    let pos = syncSample + clickS + gapS;
+    for (const preset of IMD_PRESETS) {
+      const seg = recording.slice(pos + skipS, pos + toneS - Math.floor(sr * 0.1));
+      try {
+        results.push({ preset, ok: true, ...analyzeIMDCore(seg, sr, preset.f1, preset.f2) });
+      } catch(e) {
+        results.push({ preset, ok: false, error: e.message });
+      }
+      pos += toneS + gapS;
+    }
+    return results;
+  }
+
+  // ─── IMD summary plot ─────────────────────────────────────────────────────────
+  function drawIMDSummaryPlot(canvas, results) {
+    const dpr = window.devicePixelRatio || 1;
+    const W   = canvas.parentElement.clientWidth;
+    const H   = W < 500 ? 260 : 320;
+    canvas.width  = W * dpr; canvas.height = H * dpr;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+
+    const pad = { t: 30, r: 20, b: 60, l: 58 };
+    const pw = W - pad.l - pad.r;
+    const ph = H - pad.t - pad.b;
+
+    ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1;
+    ctx.strokeRect(pad.l, pad.t, pw, ph);
+
+    const yMin = 0.01, yMax = 30;
+    const tToY = v => pad.t + ph * (1 - Math.log10(v / yMin) / Math.log10(yMax / yMin));
+    [0.01, 0.1, 0.3, 1, 3, 10, 30].forEach(v => {
+      const y = tToY(v); if (y < pad.t || y > pad.t + ph) return;
+      const isThr = (v === 1 || v === 3);
+      ctx.strokeStyle = v === 1 ? 'rgba(240,136,62,0.6)' : v === 3 ? 'rgba(255,123,114,0.6)' : '#1e2430';
+      ctx.lineWidth = isThr ? 1.5 : 1;
+      ctx.setLineDash(isThr ? [5, 4] : []);
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
+      ctx.setLineDash([]);
+      const lbl = v < 1 ? v.toFixed(v < 0.1 ? 2 : 1) : v.toFixed(0);
+      ctx.fillStyle = isThr ? (v === 1 ? '#f0883e' : '#ff7b72') : '#6e7681';
+      ctx.font = '10px monospace'; ctx.textAlign = 'right';
+      ctx.fillText(lbl + '%', pad.l - 5, y + 4);
+    });
+    ctx.save();
+    ctx.fillStyle = '#6e7681'; ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+    ctx.translate(14, pad.t + ph / 2); ctx.rotate(-Math.PI / 2);
+    ctx.fillText('IMD SMPTE (%)', 0, 0);
+    ctx.restore();
+    ctx.font = '9px system-ui'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#f0883e'; ctx.fillText('1 %', pad.l + pw + 3, tToY(1) + 4);
+    ctx.fillStyle = '#ff7b72'; ctx.fillText('3 %', pad.l + pw + 3, tToY(3) + 4);
+
+    const n = results.length;
+    const barW = Math.floor(pw / (n * 1.8));
+    const step = pw / n;
+    results.forEach((r, i) => {
+      const cx = pad.l + step * (i + 0.5);
+      ctx.fillStyle = '#8b949e'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(r.preset.label, cx, pad.t + ph + 18);
+      ctx.font = '9px monospace';
+      ctx.fillText(`${r.preset.f1}+${r.preset.f2 >= 1000 ? r.preset.f2/1000+'k' : r.preset.f2} Hz`, cx, pad.t + ph + 30);
+      if (!r.ok) {
+        ctx.fillStyle = '#3d2222'; ctx.fillRect(cx - barW/2, pad.t, barW, ph);
+        ctx.fillStyle = '#ff7b72'; ctx.font = '9px system-ui'; ctx.textAlign = 'center';
+        ctx.fillText('err', cx, pad.t + ph/2);
+        return;
+      }
+      const imd = Math.max(yMin * 1.01, r.imdSmpte);
+      const col = r.imdSmpte < 1 ? '#3fb950' : r.imdSmpte < 3 ? '#f0883e' : '#ff7b72';
+      const yTop = tToY(imd), yBot = pad.t + ph;
+      ctx.fillStyle = col + '55'; ctx.fillRect(cx - barW/2, yTop, barW, yBot - yTop);
+      ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+      ctx.strokeRect(cx - barW/2, yTop, barW, yBot - yTop);
+      ctx.fillStyle = col; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+      ctx.fillText((r.imdSmpte < 0.1 ? r.imdSmpte.toFixed(3) : r.imdSmpte.toFixed(2)) + '%', cx, Math.max(pad.t + 14, yTop - 5));
+    });
+    ctx.fillStyle = '#6e7681'; ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('Preset', pad.l + pw / 2, H - 8);
+  }
+
+  // ─── IMD result card ──────────────────────────────────────────────────────────
+  function displayIMDSequenceResult(results) {
+    const rows = results.map(r => {
+      if (!r.ok) return `<tr><td>${r.preset.label}</td><td colspan="4" style="color:#ff7b72">Erreur : ${r.error}</td></tr>`;
+      const sbCells = r.sidebands.slice(0, 4).map(p => {
+        const col = p.dBbelow > -30 ? '#ff7b72' : p.dBbelow > -40 ? '#f0883e' : '#3fb950';
+        return `<td style="color:${col}">${p.label}<br><span style="font-size:0.75em">${p.dBbelow.toFixed(1)} dB</span></td>`;
+      }).join('');
+      const col = r.imdSmpte < 1 ? '#3fb950' : r.imdSmpte < 3 ? '#f0883e' : '#ff7b72';
+      const verdict = r.imdSmpte < 0.5 ? '🟢 Excellent' : r.imdSmpte < 1 ? '🟡 Bon'
+                    : r.imdSmpte < 3 ? '🟠 Acceptable' : '🔴 Élevé';
+      const sigCol = r.signalDbfs < -42 ? '#f0883e' : r.signalDbfs < -30 ? '#8b949e' : '#3fb950';
+      return `<tr>
+        <td><b>${r.preset.label}</b><br><span style="color:var(--muted);font-size:0.75em">${r.preset.f1} Hz + ${r.preset.f2} Hz (4:1)</span></td>
+        ${sbCells}
+        <td style="color:${col};font-weight:600">${r.imdSmpte.toFixed(2)} %</td>
+        <td style="color:${sigCol};font-size:0.77rem">${r.signalDbfs.toFixed(0)} dBFS</td>
+        <td>${verdict}</td></tr>`;
+    }).join('');
+
+    const worst = results.filter(r => r.ok).reduce((m, r) => Math.max(m, r.imdSmpte), 0);
+    const vc = worst < 1 ? 'verdict-ok' : worst < 3 ? 'verdict-warn' : 'verdict-err';
+    const vt = worst < 0.5 ? 'Excellent — IMD inaudible' :
+               worst < 1.0 ? 'Bon — IMD négligeable' :
+               worst < 3.0 ? 'Acceptable — surveiller à fort volume' :
+               'Élevé (> 3 %) — audible à fortissimo';
+
+    document.getElementById('thdResultContent').innerHTML = `
+      <div class="info">
+        <h3>Résultats IMD SMPTE — séquence 3 presets</h3>
+        <table class="thd-table">
+          <thead><tr><th>Preset</th><th>SB 1</th><th>SB 2</th><th>SB 3</th><th>SB 4</th>
+            <th>IMD SMPTE</th><th>Niveau</th><th>Verdict</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="verdict-badge ${vc}">${vt}</div>
+        <p style="margin-top:8px;font-size:0.78rem;color:var(--muted)">
+          IMD SMPTE = √(Σ sidebands²) / A(f₂) × 100 %. Ratio 4:1 (f₁:f₂).
+          SB = produits de combinaison f₂±n·f₁. Rouge &gt; −30 dB · Orange &gt; −40 dB · Vert ≤ −40 dB.
+        </p>
+      </div>`;
+    document.getElementById('thdResultCard').style.display = 'block';
+  }
+
+  // ─── THD spectrum plot ─────────────────────────────────────────────────────────
+  function drawTHDPlot(canvas, result) {
+    const { f0, harmonics, thd, freqBins, magBins } = result;
+    const dpr = window.devicePixelRatio || 1;
+    const W   = canvas.parentElement.clientWidth;
+    const H   = W < 500 ? 300 : 440;
+    canvas.width  = W * dpr; canvas.height = H * dpr;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const pw = W - PAD.l - PAD.r;
+    const ph = H - PAD.t - PAD.b;
+
+    const dbMax = 6, dbMin = -90;
+    const dToY  = db => PAD.t + ph * (1 - (db - dbMin) / (dbMax - dbMin));
+    const clamY = db => Math.max(PAD.t, Math.min(PAD.t + ph, dToY(db)));
+
+    const fLo = freqBins[0], fHi = freqBins[freqBins.length - 1];
+    const fToX = f => PAD.l + Math.log10(f / fLo) / Math.log10(fHi / fLo) * pw;
+
+    ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1;
+    ctx.strokeRect(PAD.l, PAD.t, pw, ph);
+
+    // dB grid
+    for (let db = -80; db <= dbMax; db += 10) {
+      const y = dToY(db); if (y < PAD.t || y > PAD.t + ph) continue;
+      ctx.strokeStyle = db === 0 ? 'rgba(88,166,255,0.5)' : '#1e2430';
+      ctx.lineWidth   = db === 0 ? 1.5 : 1;
+      ctx.beginPath(); ctx.moveTo(PAD.l, y); ctx.lineTo(PAD.l + pw, y); ctx.stroke();
+      ctx.fillStyle = '#6e7681'; ctx.font = '10px monospace'; ctx.textAlign = 'right';
+      ctx.fillText((db > 0 ? '+' : '') + db, PAD.l - 5, y + 4);
+    }
+    ctx.save();
+    ctx.fillStyle = '#6e7681'; ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+    ctx.translate(14, PAD.t + ph / 2); ctx.rotate(-Math.PI / 2);
+    ctx.fillText('dB (réf. fondamentale)', 0, 0);
+    ctx.restore();
+
+    // Freq axis: label harmonic multiples
+    for (let h = 1; h <= 6; h++) {
+      const f = f0 * h; if (f < fLo || f > fHi) continue;
+      const x = fToX(f);
+      ctx.strokeStyle = '#1e2430'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, PAD.t); ctx.lineTo(x, PAD.t + ph); ctx.stroke();
+      const lbl = f >= 1000 ? (f / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : Math.round(f) + '';
+      ctx.fillStyle = '#6e7681'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(lbl, x, PAD.t + ph + 17);
+    }
+    ctx.fillStyle = '#6e7681'; ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('Fréquence (Hz)', PAD.l + pw / 2, H - 8);
+
+    // Full spectrum (thin grey)
+    ctx.strokeStyle = 'rgba(200,200,200,0.2)'; ctx.lineWidth = 1;
+    ctx.beginPath(); let first = true;
+    for (let i = 0; i < freqBins.length; i++) {
+      const f = freqBins[i];
+      if (f < fLo || f > fHi) continue;
+      const x = fToX(f), y = clamY(magBins[i]);
+      first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false;
+    }
+    ctx.stroke();
+
+    // Fundamental (blue)
+    const xF0 = fToX(f0);
+    ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(xF0, clamY(0)); ctx.lineTo(xF0, PAD.t + ph); ctx.stroke();
+    ctx.fillStyle = '#58a6ff'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(`f₀ = ${Math.round(f0)} Hz`, xF0, PAD.t + 14);
+
+    // Harmonics
+    harmonics.forEach(hk => {
+      if (hk.freq < fLo || hk.freq > fHi) return;
+      const x   = fToX(hk.freq);
+      const col = hk.dBbelow > -30 ? '#ff7b72' : hk.dBbelow > -40 ? '#f0883e' : '#3fb950';
+      ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(x, clamY(hk.dBbelow)); ctx.lineTo(x, PAD.t + ph); ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(x, clamY(hk.dBbelow), 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '9px monospace'; ctx.textAlign = 'center';
+      const ty = Math.max(PAD.t + 26, clamY(hk.dBbelow) - 14);
+      ctx.fillText(`H${hk.h}`, x, ty);
+      ctx.fillText(hk.dBbelow.toFixed(1) + ' dB', x, ty + 11);
+    });
+
+    // THD verdict
+    const thdCol = thd < 1 ? '#3fb950' : thd < 3 ? '#f0883e' : '#ff7b72';
+    ctx.fillStyle = thdCol; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'right';
+    ctx.fillText(`THD = ${thd < 0.1 ? thd.toFixed(3) : thd.toFixed(2)} %`, PAD.l + pw - 4, PAD.t + 18);
+  }
+
+  // ─── ETC (Energy Time Curve) ─────────────────────────────────────────────────
+  function drawETC(canvas, ir, sr) {
+    let peakIdx = 0;
+    for (let i = 0; i < ir.length; i++)
+      if (Math.abs(ir[i]) > Math.abs(ir[peakIdx])) peakIdx = i;
+
+    const dpr = window.devicePixelRatio || 1;
+    const W   = canvas.parentElement.clientWidth;
+    const H   = W < 500 ? 300 : 420;
+    canvas.width  = W * dpr; canvas.height = H * dpr;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const pad = { t: 30, r: 22, b: 50, l: 62 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+
+    const preMs = 5, postMs = 300;
+    const preS  = Math.floor(sr * preMs  / 1000);
+    const postS = Math.floor(sr * postMs / 1000);
+    const start = Math.max(0, peakIdx - preS);
+    const end   = Math.min(ir.length, peakIdx + postS);
+
+    // Smoothed envelope: sliding RMS over ±2 ms
+    const rmsN = Math.floor(sr * 0.002);
+    const env  = new Float32Array(end - start);
+    for (let i = 0; i < env.length; i++) {
+      let s = 0, c = 0;
+      for (let j = Math.max(0, i - rmsN); j <= Math.min(env.length - 1, i + rmsN); j++) {
+        s += ir[start + j] ** 2; c++;
+      }
+      env[i] = Math.sqrt(s / c);
+    }
+    let peakEnv = 0;
+    for (let i = 0; i < env.length; i++) if (env[i] > peakEnv) peakEnv = env[i];
+    if (peakEnv < 1e-10) return;
+
+    const dbMin = -60, dbMax = 3;
+    const spanMs = postMs + preMs;
+    const tToX = t => pad.l + (t + preMs) / spanMs * pw;
+    const dToY = db => pad.t + ph - (db - dbMin) / (dbMax - dbMin) * ph;
+
+    ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1; ctx.strokeRect(pad.l, pad.t, pw, ph);
+
+    // dB grid
+    for (let db = -60; db <= dbMax; db += 10) {
+      const y = dToY(db); if (y < pad.t - 1 || y > pad.t + ph + 1) continue;
+      ctx.strokeStyle = db === 0 ? '#383e47' : '#1e2430';
+      ctx.lineWidth = db === 0 ? 1.5 : 1;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
+      ctx.fillStyle = '#6e7681'; ctx.font = '10px monospace'; ctx.textAlign = 'right';
+      ctx.fillText((db >= 0 ? '+' : '') + db, pad.l - 5, y + 4);
+    }
+    ctx.save();
+    ctx.fillStyle = '#6e7681'; ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+    ctx.translate(14, pad.t + ph / 2); ctx.rotate(-Math.PI / 2);
+    ctx.fillText('Niveau (dB)', 0, 0); ctx.restore();
+
+    // Time grid
+    [0, 20, 40, 60, 80, 100, 150, 200, 250, 300].forEach(t => {
+      const x = tToX(t);
+      if (x < pad.l || x > pad.l + pw) return;
+      ctx.strokeStyle = '#1e2430'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
+      ctx.fillStyle = '#6e7681'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(t + ' ms', x, pad.t + ph + 17);
+    });
+    ctx.fillStyle = '#6e7681'; ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('Temps après son direct (ms)', pad.l + pw / 2, H - 8);
+
+    // −10 dB threshold line
+    const y10 = dToY(-10);
+    ctx.strokeStyle = 'rgba(240,136,62,0.4)'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(pad.l, y10); ctx.lineTo(pad.l + pw, y10); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(240,136,62,0.6)'; ctx.font = '9px system-ui'; ctx.textAlign = 'left';
+    ctx.fillText('−10 dB', pad.l + 4, y10 - 3);
+
+    // ETC curve
+    ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 1.5; ctx.beginPath();
+    let first = true;
+    for (let i = 0; i < env.length; i++) {
+      const tMs = (i - preS) * 1000 / sr;
+      if (tMs < -preMs || tMs > postMs) continue;
+      const x  = tToX(tMs);
+      const db = env[i] > 1e-12 ? Math.max(dbMin, 20 * Math.log10(env[i] / peakEnv)) : dbMin;
+      const y  = Math.max(pad.t, Math.min(pad.t + ph, dToY(db)));
+      first ? ctx.moveTo(x, y) : ctx.lineTo(x, y); first = false;
+    }
+    ctx.stroke();
+
+    // Direct sound marker
+    const x0 = tToX(0);
+    ctx.strokeStyle = 'rgba(63,185,80,0.7)'; ctx.lineWidth = 1.5;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(x0, pad.t); ctx.lineTo(x0, pad.t + ph); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#3fb950'; ctx.font = '9px system-ui'; ctx.textAlign = 'left';
+    ctx.fillText('Son direct', x0 + 4, pad.t + 13);
+
+    // Detect secondary peaks (reflections above −10 dB)
+    const peakOffset = peakIdx - start;
+    const minDelay   = Math.floor(sr * 0.005);
+    const suppressW  = Math.floor(sr * 0.008);
+    const thresh     = peakEnv * Math.pow(10, -10 / 20);
+    const reflections = [];
+    let suppUntil = peakOffset + minDelay;
+    for (let i = peakOffset + minDelay; i < env.length - 1; i++) {
+      if (i < suppUntil) continue;
+      if (env[i] > env[i - 1] && env[i] > env[i + 1] && env[i] > thresh) {
+        reflections.push(i); suppUntil = i + suppressW;
+      }
+    }
+    reflections.slice(0, 6).forEach((idx, n) => {
+      const tMs     = (idx - peakOffset) * 1000 / sr;
+      const db      = 20 * Math.log10(env[idx] / peakEnv);
+      const x       = tToX(tMs);
+      const y       = Math.max(pad.t + 14, Math.min(pad.t + ph, dToY(db)));
+      const pathM   = (tMs / 1000 * 343 / 2).toFixed(2); // one-way path
+      ctx.fillStyle = '#f0883e';
+      ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '9px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(`${Math.round(tMs)} ms`, x, Math.max(pad.t + 20 + n * 13, y - 6));
+      ctx.fillStyle = 'rgba(240,136,62,0.55)'; ctx.font = '8px system-ui';
+      ctx.fillText(`~${pathM} m`, x, Math.max(pad.t + 30 + n * 13, y + 5));
+    });
+  }
+
+  // ─── Spectrogram (time-frequency heatmap) ────────────────────────────────────
+  function drawSpectrogram(canvas, ir, sr) {
+    let peakIdx = 0;
+    for (let i = 0; i < ir.length; i++)
+      if (Math.abs(ir[i]) > Math.abs(ir[peakIdx])) peakIdx = i;
+
+    const dpr = window.devicePixelRatio || 1;
+    const W   = canvas.parentElement.clientWidth;
+    const H   = W < 500 ? 380 : 460;
+    canvas.width  = W * dpr; canvas.height = H * dpr;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const pad = { t: 30, r: 65, b: 50, l: 62 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+
+    const frameSize = 2048, hop = 256;
+    const fMin = 20, fMax = 20000;
+    const postMs = 250, preMs = 5;
+    const preS   = Math.floor(sr * preMs  / 1000);
+    const postS  = Math.floor(sr * postMs / 1000);
+    const startIdx = Math.max(0, peakIdx - preS);
+    const endIdx   = Math.min(ir.length - frameSize, peakIdx + postS);
+
+    // STFT
+    const frames = [];
+    for (let s = startIdx; s < endIdx; s += hop) {
+      const re = new Float64Array(frameSize), im = new Float64Array(frameSize);
+      for (let i = 0; i < frameSize; i++) {
+        const w = 0.5 * (1 - Math.cos(2 * Math.PI * i / (frameSize - 1)));
+        re[i] = (ir[s + i] || 0) * w;
+      }
+      fftInPlace(re, im);
+      const mag = new Float32Array(frameSize / 2);
+      for (let i = 0; i < frameSize / 2; i++) mag[i] = Math.sqrt(re[i] ** 2 + im[i] ** 2);
+      frames.push({ tMs: (s - peakIdx) / sr * 1000, mag });
+    }
+    if (frames.length === 0) return;
+
+    // Reference: peak magnitude near direct sound
+    let refMax = 0;
+    frames.slice(0, Math.min(5, frames.length)).forEach(f =>
+      f.mag.forEach(v => { if (v > refMax) refMax = v; }));
+    if (refMax < 1e-10) return;
+
+    const fToX = f => pad.l + Math.log10(f / fMin) / Math.log10(fMax / fMin) * pw;
+    const tToY = t => pad.t + (t + preMs) / (postMs + preMs) * ph;
+    const freqPerBin = sr / frameSize;
+    const dbRange = 60;
+
+    ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
+
+    // Render heatmap
+    frames.forEach((frame, fi) => {
+      const y1 = tToY(frame.tMs);
+      const y2 = fi + 1 < frames.length ? tToY(frames[fi + 1].tMs) : y1 + 1;
+      const rowH = Math.max(1, y2 - y1);
+      // Traverse frequency bins and group into pixel columns
+      let prevX = pad.l, prevT = 0;
+      for (let i = 1; i < frame.mag.length; i++) {
+        const f = i * freqPerBin;
+        if (f < fMin) continue; if (f > fMax) break;
+        const x = fToX(f);
+        if (x - prevX < 0.8 && i < frame.mag.length - 1) { // merge into next pixel
+          if (frame.mag[i] > prevT) prevT = frame.mag[i];
+          continue;
+        }
+        const db = Math.max(-dbRange, 20 * Math.log10(Math.max(prevT, frame.mag[i]) / refMax));
+        const t  = (db + dbRange) / dbRange; // 0=quiet, 1=loud
+        let r, g, b;
+        if      (t < 0.25) { r = 0;   g = 0;                             b = Math.round(t * 4 * 200); }
+        else if (t < 0.5)  { r = 0;   g = Math.round((t-0.25)*4*255);   b = Math.round(200*(1-(t-0.25)*4)); }
+        else if (t < 0.75) { r = Math.round((t-0.5)*4*255); g = 255;     b = 0; }
+        else               { r = 255; g = Math.round(255*(1-(t-0.75)*4)); b = 0; }
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(prevX, y1, Math.max(1, x - prevX), rowH);
+        prevX = x; prevT = 0;
+      }
+    });
+
+    // Frequency grid
+    const gridF  = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+    gridF.forEach(f => {
+      const x = fToX(f); if (x < pad.l || x > pad.l + pw) return;
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
+      const lbl = f >= 1000 ? f / 1000 + 'k' : f + '';
+      ctx.fillStyle = '#8b949e'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(lbl, x, pad.t + ph + 16);
+    });
+
+    // Time grid
+    [0, 25, 50, 75, 100, 150, 200, 250].forEach(t => {
+      const y = tToY(t); if (y < pad.t || y > pad.t + ph) return;
+      ctx.strokeStyle = 'rgba(255,255,255,0.1)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
+      ctx.fillStyle = '#8b949e'; ctx.font = '10px monospace'; ctx.textAlign = 'right';
+      ctx.fillText(t + ' ms', pad.l - 4, y + 4);
+    });
+
+    // Direct sound line
+    const y0 = tToY(0);
+    ctx.strokeStyle = 'rgba(63,185,80,0.8)'; ctx.lineWidth = 1.5;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(pad.l, y0); ctx.lineTo(pad.l + pw, y0); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#3fb950'; ctx.font = '9px system-ui'; ctx.textAlign = 'left';
+    ctx.fillText('Son direct', pad.l + 4, y0 - 3);
+
+    // Border
+    ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1; ctx.strokeRect(pad.l, pad.t, pw, ph);
+
+    // Axis labels
+    ctx.save();
+    ctx.fillStyle = '#6e7681'; ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+    ctx.translate(14, pad.t + ph / 2); ctx.rotate(-Math.PI / 2);
+    ctx.fillText('Temps (ms)', 0, 0); ctx.restore();
+    ctx.fillStyle = '#6e7681'; ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('Fréquence (Hz)', pad.l + pw / 2, H - 8);
+
+    // Color scale
+    const scH = Math.floor(ph * 0.75), scY = pad.t + Math.floor(ph * 0.12), scX = pad.l + pw + 12;
+    for (let i = 0; i < scH; i++) {
+      const t = 1 - i / scH;
+      let r, g, b;
+      if      (t < 0.25) { r = 0;   g = 0;                            b = Math.round(t*4*200); }
+      else if (t < 0.5)  { r = 0;   g = Math.round((t-0.25)*4*255);  b = Math.round(200*(1-(t-0.25)*4)); }
+      else if (t < 0.75) { r = Math.round((t-0.5)*4*255); g = 255;    b = 0; }
+      else               { r = 255; g = Math.round(255*(1-(t-0.75)*4)); b = 0; }
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(scX, scY + i, 10, 1);
+    }
+    ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1; ctx.strokeRect(scX, scY, 10, scH);
+    ctx.fillStyle = '#8b949e'; ctx.font = '8px monospace'; ctx.textAlign = 'left';
+    ctx.fillText('0',    scX + 13, scY + 5);
+    ctx.fillText('-30', scX + 13, scY + scH / 2 + 4);
+    ctx.fillText('-60', scX + 13, scY + scH + 4);
+    ctx.save();
+    ctx.fillStyle = '#6e7681'; ctx.font = '8px system-ui'; ctx.textAlign = 'center';
+    ctx.translate(scX + 22, scY + scH / 2); ctx.rotate(Math.PI / 2);
+    ctx.fillText('dB', 0, 0); ctx.restore();
+  }
+
+  // ─── THD summary plot — bar chart for 5-tone sequence ────────────────────────
+  function drawTHDSummaryPlot(canvas, results) {
+    const dpr = window.devicePixelRatio || 1;
+    const W   = canvas.parentElement.clientWidth;
+    const H   = W < 500 ? 260 : 320;
+    canvas.width  = W * dpr; canvas.height = H * dpr;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+
+    const pad = { t: 30, r: 20, b: 60, l: 58 };
+    const pw = W - pad.l - pad.r;
+    const ph = H - pad.t - pad.b;
+
+    ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1;
+    ctx.strokeRect(pad.l, pad.t, pw, ph);
+
+    // Y axis: THD % log scale 0.01 → 30 %
+    const yMin = 0.01, yMax = 30;
+    const tToY = v => pad.t + ph * (1 - Math.log10(v / yMin) / Math.log10(yMax / yMin));
+    const gridVals = [0.01, 0.1, 0.3, 1, 3, 10, 30];
+    gridVals.forEach(v => {
+      const y = tToY(v); if (y < pad.t || y > pad.t + ph) return;
+      const isThresh = (v === 1 || v === 3);
+      ctx.strokeStyle = v === 1 ? 'rgba(240,136,62,0.6)' : v === 3 ? 'rgba(255,123,114,0.6)' : '#1e2430';
+      ctx.lineWidth   = isThresh ? 1.5 : 1;
+      ctx.setLineDash(isThresh ? [5, 4] : []);
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
+      ctx.setLineDash([]);
+      const lbl = v < 1 ? v.toFixed(v < 0.1 ? 2 : 1) : v.toFixed(0);
+      ctx.fillStyle = isThresh ? (v === 1 ? '#f0883e' : '#ff7b72') : '#6e7681';
+      ctx.font = '10px monospace'; ctx.textAlign = 'right';
+      ctx.fillText(lbl + '%', pad.l - 5, y + 4);
+    });
+
+    // Y label
+    ctx.save();
+    ctx.fillStyle = '#6e7681'; ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+    ctx.translate(14, pad.t + ph / 2); ctx.rotate(-Math.PI / 2);
+    ctx.fillText('THD (%)', 0, 0);
+    ctx.restore();
+
+    // Threshold labels at right edge
+    ctx.font = '9px system-ui'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#f0883e'; ctx.fillText('1 %', pad.l + pw + 3, tToY(1) + 4);
+    ctx.fillStyle = '#ff7b72'; ctx.fillText('3 %', pad.l + pw + 3, tToY(3) + 4);
+
+    // Bars
+    const n = results.length;
+    const barW = Math.floor(pw / (n * 1.8));
+    const step  = pw / n;
+
+    results.forEach((r, i) => {
+      const cx = pad.l + step * (i + 0.5);
+      const lbl = r.freq >= 1000 ? r.freq / 1000 + 'k' : r.freq + '';
+      // X label
+      ctx.fillStyle = '#8b949e'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(lbl + ' Hz', cx, pad.t + ph + 18);
+      if (!r.ok) {
+        ctx.fillStyle = '#3d2222';
+        ctx.fillRect(cx - barW / 2, pad.t, barW, ph);
+        ctx.fillStyle = '#ff7b72'; ctx.font = '9px system-ui'; ctx.textAlign = 'center';
+        ctx.fillText('err', cx, pad.t + ph / 2);
+        return;
+      }
+      const thd = Math.max(yMin * 1.01, r.thd);
+      const col = r.thd < 1 ? '#3fb950' : r.thd < 3 ? '#f0883e' : '#ff7b72';
+      const yTop = tToY(thd);
+      const yBot = pad.t + ph;
+      ctx.fillStyle = col + '55';
+      ctx.fillRect(cx - barW / 2, yTop, barW, yBot - yTop);
+      ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+      ctx.strokeRect(cx - barW / 2, yTop, barW, yBot - yTop);
+
+      // Value label above bar
+      const valLbl = r.thd < 0.1 ? r.thd.toFixed(3) : r.thd.toFixed(2);
+      ctx.fillStyle = col; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(valLbl + '%', cx, Math.max(pad.t + 14, yTop - 5));
+    });
+
+    ctx.fillStyle = '#6e7681'; ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('Fréquence', pad.l + pw / 2, H - 8);
+  }
+
+  // ─── THD sequence summary card ────────────────────────────────────────────────
+  function displayTHDSequenceResult(results) {
+    const verdictEmoji = thd =>
+      thd < 0.5 ? '🟢' : thd < 1 ? '🟡' : thd < 3 ? '🟠' : '🔴';
+    const verdictText = thd =>
+      thd < 0.5 ? 'Excellent' : thd < 1 ? 'Bon' : thd < 3 ? 'Acceptable' : 'Élevé';
+
+    const rows = results.map(r => {
+      const lbl = r.freq >= 1000 ? r.freq / 1000 + ' kHz' : r.freq + ' Hz';
+      if (!r.ok) return `<tr>
+        <td>${lbl}</td><td colspan="6" style="color:#ff7b72">Erreur : ${r.error}</td><td>❌</td></tr>`;
+      const hCells = [2, 3, 4, 5].map(h => {
+        const hk = r.harmonics.find(x => x.h === h);
+        if (!hk) return '<td style="color:var(--muted)">—</td>';
+        const col = hk.dBbelow > -30 ? '#ff7b72' : hk.dBbelow > -40 ? '#f0883e' : '#3fb950';
+        return `<td style="color:${col}">${hk.dBbelow.toFixed(1)}</td>`;
+      }).join('');
+      const col     = r.isArtifact ? '#8b949e' : r.thd < 1 ? '#3fb950' : r.thd < 3 ? '#f0883e' : '#ff7b72';
+      const sigCol  = r.signalDbfs < -42 ? '#f0883e' : r.signalDbfs < -30 ? '#8b949e' : '#3fb950';
+      const verdict = r.isArtifact
+        ? '⚠️ Artefact — mauvais driver ?'
+        : (r.thd < 0.5 ? '🟢 Excellent' : r.thd < 1 ? '🟡 Bon' : r.thd < 3 ? '🟠 Acceptable' : '🔴 Élevé');
+      return `<tr>
+        <td>${lbl}</td>${hCells}
+        <td style="color:${col};font-weight:600">${r.thd.toFixed(2)} %</td>
+        <td style="color:${sigCol};font-size:0.77rem">${r.signalDbfs.toFixed(0)} dBFS<br><span style="color:var(--muted)">${r.snrDb.toFixed(0)} dB SNR</span></td>
+        <td>${verdict}</td></tr>`;
+    }).join('');
+
+    const hasArtifact = results.some(r => r.ok && r.isArtifact);
+    const worst = results.filter(r => r.ok && !r.isArtifact).reduce((m, r) => r.thd > m ? r.thd : m, 0);
+    const vc = hasArtifact ? 'verdict-warn' : worst < 1 ? 'verdict-ok' : worst < 3 ? 'verdict-warn' : 'verdict-err';
+    const vt = hasArtifact
+      ? '⚠️ Artefact détecté sur certaines fréquences — signal trop faible (mauvais driver ou micro trop loin)'
+      : worst < 0.5 ? 'Excellent — distorsion inaudible sur toutes les fréquences' :
+        worst < 1.0 ? 'Bon — distorsion négligeable' :
+        worst < 3.0 ? 'Acceptable — surveiller à fort volume' :
+        worst < 10  ? 'Élevé (> 3 %) — audible à fortissimo' :
+                      'DISTORSION SÉVÈRE — problème matériel probable';
+
+    document.getElementById('thdResultContent').innerHTML = `
+      <div class="info">
+        <h3>Résultats THD — séquence 5 fréquences (valeurs en dB sous fondamentale)</h3>
+        <table class="thd-table">
+          <thead><tr>
+            <th>Fréquence</th><th>H2</th><th>H3</th><th>H4</th><th>H5</th>
+            <th>THD</th><th>Niveau signal</th><th>Verdict</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="verdict-badge ${vc}">${vt}</div>
+        <p style="margin-top:8px;font-size:0.78rem;color:var(--muted)">
+          Seuils : &lt;1 % = inaudible · 1–3 % = borderline · &gt;3 % = audible à fort volume.<br>
+          Rouge = H &gt; −30 dB · Orange = H &gt; −40 dB · Vert = H &lt; −40 dB.<br>
+          <b>Niveau signal</b> : vert ≥ −30 dBFS (bon near-field) · orange −30/−42 dBFS (faible) · rouge &lt; −42 dBFS = artefact probable (mauvais driver ou micro trop loin).
+        </p>
+      </div>`;
+    document.getElementById('thdResultCard').style.display = 'block';
+  }
+
+  // ─── THD results card ─────────────────────────────────────────────────────────
+  function displayTHDResult(result) {
+    const { f0, harmonics, thd } = result;
+    const vc = thd < 1 ? 'verdict-ok' : thd < 3 ? 'verdict-warn' : 'verdict-err';
+    const vt = thd < 0.5 ? 'Excellent (< 0.5 %)' :
+               thd < 1.0 ? 'Bon (< 1 %)' :
+               thd < 3.0 ? 'Acceptable — vérifier à volume élevé' :
+               thd < 10  ? 'Élevé (&gt; 3 %) — audible à fortissimo, dépanner ampli/enceinte' :
+                           'DISTORSION SÉVÈRE — problème matériel probable';
+    const rows = harmonics.map(hk => {
+      const pct = (hk.amp / (result.A1 || 1) * 100).toFixed(2);
+      const col = hk.dBbelow > -30 ? '#ff7b72' : hk.dBbelow > -40 ? '#f0883e' : '#3fb950';
+      return `<tr>
+        <td style="color:${col}">H${hk.h} (${Math.round(hk.freq)} Hz)</td>
+        <td style="color:${col}">${hk.dBbelow.toFixed(1)} dB</td>
+        <td style="color:${col}">${pct} %</td></tr>`;
+    }).join('');
+    document.getElementById('thdResultContent').innerHTML = `
+      <div class="info">
+        <h3>Résultats THD — fondamentale : ${Math.round(f0)} Hz · ${result.frames} trames moyennées</h3>
+        <table class="thd-table">
+          <thead><tr><th>Harmonique</th><th>Niveau sous H1</th><th>Contribution</th></tr></thead>
+          <tbody>${rows}</tbody>
+          <tfoot><tr><td>THD total</td><td colspan="2">${thd.toFixed(2)} %</td></tr></tfoot>
+        </table>
+        <div class="verdict-badge ${vc}">${vt}</div>
+        <p style="margin-top:8px;font-size:0.78rem;color:var(--muted)">
+          Seuils : &lt;1 % = inaudible · 1–3 % = borderline · &gt;3 % = audible à fort volume.<br>
+          Comparer mesure à 60 % et 80 % du volume ampli. Rouge = H &gt; −30 dB · Orange = H &gt; −40 dB · Vert = H &lt; −40 dB.
+        </p>
+      </div>`;
+    document.getElementById('thdResultCard').style.display = 'block';
+  }
+
+  // ─── Workflow step highlight ──────────────────────────────────────────────────
+  function setStep(n) {
+    for (let i = 0; i < 4; i++)
+      document.getElementById('wf'+i).classList.toggle('active', i === n);
+  }
+
+  // ─── UI wiring ────────────────────────────────────────────────────────────────
+  const btnRecord   = document.getElementById('btnRecord');
+  const btnStop     = document.getElementById('btnStop');
+  const btnDownload = document.getElementById('btnDownload');
+  const btnExcel    = document.getElementById('btnExcel');
+  const statusEl    = document.getElementById('status');
+  const canvas      = document.getElementById('plot');
+  const smoothSel   = document.getElementById('smoothSel');
+  const cbModes     = document.getElementById('cbModes');
+  const cbRaw       = document.getElementById('cbRaw');
+
+  let lastResult        = null;
+  let lastIR            = null;
+  let lastSRGlobal      = 0;
+  let lastTHDSeqResults = null;   // 5-tone sequence results
+  let lastTHDSingle     = null;   // single tone result
+  let lastIMDSeqResults = null;   // 3-preset IMD sequence results
+  let currentSweepView = 'freq';  // 'freq' | 'etc' | 'spectrogram'
+  let scriptNode   = null;
+  let chunks       = [];
+  let isRecording  = false;
+  let audioCtx     = null;
+  let micStream    = null;
+
+  function setStatus(msg, cls = '') {
+    statusEl.innerHTML = msg;
+    statusEl.className = cls;
+  }
+
+  const sweepViewBtnIds = { freq: 'vbFreq', etc: 'vbETC', spectrogram: 'vbSpectrogram' };
+  function setSweepView(v) {
+    currentSweepView = v;
+    Object.entries(sweepViewBtnIds).forEach(([key, id]) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.classList.toggle('active', key === v);
+    });
+    redraw();
+  }
+
+  function redraw() {
+    if (currentSweepView === 'etc' && lastIR) {
+      drawETC(canvas, lastIR, lastSRGlobal);
+    } else if (currentSweepView === 'spectrogram' && lastIR) {
+      drawSpectrogram(canvas, lastIR, lastSRGlobal);
+    } else if (lastResult) {
+      drawPlot(canvas, lastResult.freqs, lastResult.mags,
+               parseInt(smoothSel.value), cbModes.checked, cbRaw.checked);
+    }
+  }
+
+  smoothSel.addEventListener('change', redraw);
+  cbModes.addEventListener('change', redraw);
+  cbRaw.addEventListener('change', redraw);
+
+  btnDownload.addEventListener('click', () => {
+    const ts   = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', 'h');
+    const link = document.createElement('a');
+    link.download = `room-response_${ts}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  });
+
+  // ─── Excel export ─────────────────────────────────────────────────────────────
+  function ensureXLSX() {
+    return new Promise((resolve, reject) => {
+      if (window.XLSX) { resolve(); return; }
+      const s = document.createElement('script');
+      s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.mini.min.js';
+      s.onload = resolve; s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  async function exportExcel() {
+    try { await ensureXLSX(); }
+    catch(_) {
+      setStatus('Export Excel nécessite une connexion internet pour charger la bibliothèque.', 'error');
+      return;
+    }
+
+    const wb = window.XLSX.utils.book_new();
+    const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', 'h');
+
+    // ── Tab 1 : THD Séquence ─────────────────────────────────────────────────
+    if (lastTHDSeqResults) {
+      const rows = [
+        ['Fréquence (Hz)', 'H2 (dB)', 'H3 (dB)', 'H4 (dB)', 'H5 (dB)', 'THD (%)', 'Niveau signal (dBFS)', 'SNR (dB)', 'Artefact ?', 'Verdict']
+      ];
+      lastTHDSeqResults.forEach(r => {
+        if (!r.ok) { rows.push([r.freq, 'Erreur', r.error]); return; }
+        const hv = h => { const hk = r.harmonics.find(x => x.h === h); return hk ? +hk.dBbelow.toFixed(2) : null; };
+        rows.push([r.freq, hv(2), hv(3), hv(4), hv(5), +r.thd.toFixed(4),
+          +r.signalDbfs.toFixed(1), +r.snrDb.toFixed(1),
+          r.isArtifact ? 'OUI — vérifier driver' : 'non',
+          r.isArtifact ? 'Artefact' : r.thd < 0.5 ? 'Excellent' : r.thd < 1 ? 'Bon' : r.thd < 3 ? 'Acceptable' : 'Élevé']);
+      });
+      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(rows), 'THD Séquence');
+    }
+
+    // ── Tab 1b : IMD Séquence ────────────────────────────────────────────────
+    if (lastIMDSeqResults) {
+      const rows = [['Preset', 'f1 (Hz)', 'f2 (Hz)', 'IMD SMPTE (%)', 'Niveau (dBFS)', 'Verdict']];
+      lastIMDSeqResults.forEach(r => {
+        if (!r.ok) { rows.push([r.preset.label, r.preset.f1, r.preset.f2, 'Erreur', r.error]); return; }
+        rows.push([r.preset.label, +r.f1.toFixed(1), +r.f2.toFixed(1),
+          +r.imdSmpte.toFixed(4), +r.signalDbfs.toFixed(1),
+          r.imdSmpte < 0.5 ? 'Excellent' : r.imdSmpte < 1 ? 'Bon' : r.imdSmpte < 3 ? 'Acceptable' : 'Élevé']);
+      });
+      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(rows), 'IMD Séquence');
+    }
+
+    // ── Tab 2 : THD Ton unique ──────────────────────────────────────────────
+    if (lastTHDSingle) {
+      const r = lastTHDSingle;
+      const rows = [
+        ['Fondamentale (Hz)', Math.round(r.f0)],
+        ['Trames moyennées', r.frames],
+        ['THD total (%)', +r.thd.toFixed(4)],
+        [],
+        ['Harmonique', 'Fréquence (Hz)', 'Niveau sous H1 (dB)', 'Contribution (%)']
+      ];
+      r.harmonics.forEach(hk => rows.push([
+        `H${hk.h}`, +hk.freq.toFixed(1),
+        +hk.dBbelow.toFixed(2),
+        +(hk.amp / r.A1 * 100).toFixed(4)
+      ]));
+      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(rows), 'THD Ton');
+    }
+
+    // ── Tab 3 : Réponse en fréquence (tous les points) ──────────────────────
+    if (lastResult) {
+      const smoothed = smoothOct(lastResult.freqs, lastResult.mags, parseInt(smoothSel.value));
+      const med      = logRangeMedian(lastResult.freqs, smoothed, 300, 2000);
+      const rows = [['Fréquence (Hz)', 'Brut (dB)', 'Lissé (dB)', 'Brut normalisé (dB)', 'Lissé normalisé (dB)']];
+      lastResult.freqs.forEach((f, i) => rows.push([
+        +f.toFixed(2),
+        +lastResult.mags[i].toFixed(3),
+        +smoothed[i].toFixed(3),
+        +(lastResult.mags[i] - med).toFixed(3),
+        +(smoothed[i] - med).toFixed(3)
+      ]));
+      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(rows), 'Réponse Hz');
+    }
+
+    // ── Tab 4 : Pics détectés + modes ───────────────────────────────────────
+    if (lastResult) {
+      const smoothed = smoothOct(lastResult.freqs, lastResult.mags, parseInt(smoothSel.value));
+      const med      = logRangeMedian(lastResult.freqs, smoothed, 300, 2000);
+      const normS    = smoothed.map(v => v - med);
+      const peaks    = findPeaks(lastResult.freqs, normS, 80, 15000);
+      const rows     = [['Fréquence pic (Hz)', 'Niveau normalisé (dB)', 'Mode proche (Hz)', 'Distance au mode (Hz)', 'Description mode']];
+      peaks.forEach(p => {
+        const closest = roomModes.reduce((b, m) => Math.abs(m.f - p.f) < Math.abs(b.f - p.f) ? m : b);
+        const dist    = Math.abs(closest.f - p.f);
+        rows.push([+p.f.toFixed(1), +p.db.toFixed(2), closest.f, +dist.toFixed(1), closest.label]);
+      });
+      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(rows), 'Pics détectés');
+    }
+
+    if (wb.SheetNames.length === 0) {
+      setStatus('Aucune mesure disponible — effectuer une analyse avant l\'export.', 'error'); return;
+    }
+
+    window.XLSX.writeFile(wb, `hifi-mesures_${ts}.xlsx`);
+  }
+
+  btnExcel.addEventListener('click', exportExcel);
+
+  // ─── Pre-flight: check mic API availability on page load ─────────────────────
+  function micPreflight() {
+    if (!window.isSecureContext) {
+      setStatus(
+        '⚠️ Microphone blocked: this page must be served over HTTPS (or localhost). ' +
+        'On your Mac: cd ~/Downloads && python3 -m http.server 8080 — ' +
+        'then use a tunnel (e.g. ngrok http 8080) to get an https:// URL for Safari.',
+        'error'
+      );
+      btnRecord.disabled = true;
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus(
+        '⚠️ Microphone API unavailable. ' +
+        'On iPhone: go to Settings → Safari → turn off "Prevent Cross-Site Tracking" and retry. ' +
+        'If that fails, serve the page over HTTPS.',
+        'error'
+      );
+      btnRecord.disabled = true;
+    }
+  }
+  micPreflight();
+
+  // ─── Start recording ──────────────────────────────────────────────────────────
+  btnRecord.addEventListener('click', async () => {
+    btnRecord.disabled = true;
+    setStatus('Requesting microphone permission…', 'analyzing');
+
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+        throw new Error('Microphone API not available — see the warning above.');
+
+      // iOS Safari honours these constraints on supported devices;
+      // fall back to plain {audio:true} if the browser rejects them.
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+        });
+      } catch (_) {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+
+      audioCtx = new AudioContext();
+      // iOS AudioContext starts suspended — resume it immediately
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+      const micSrc  = audioCtx.createMediaStreamSource(micStream);
+      scriptNode    = audioCtx.createScriptProcessor(4096, 1, 1);
+      const silence = audioCtx.createGain();
+      silence.gain.value = 0;
+
+      chunks      = [];
+      isRecording = true;
+
+      scriptNode.onaudioprocess = (e) => {
+        if (isRecording)
+          chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      };
+
+      micSrc.connect(scriptNode);
+      scriptNode.connect(silence);
+      silence.connect(audioCtx.destination);
+
+      btnStop.disabled = false;
+      setStep(1);
+      if (currentMode === 'thd') {
+        setStatus('<span class="rec-dot"></span>Enregistrement… joue le ton (ou la séquence) sur sweep_generator. <b>Pour la séquence : attendre ≥ 20 s avant Stop</b>', 'recording');
+      } else if (currentMode === 'imd') {
+        setStatus('<span class="rec-dot"></span>Enregistrement… lance la séquence IMD sur sweep_generator. <b>Attendre ≥ 17 s avant Stop</b>', 'recording');
+      } else {
+        setStatus('<span class="rec-dot"></span>Recording… play the sweep on the Android phone, then tap Stop &amp; Analyze', 'recording');
+      }
+
+    } catch (err) {
+      // Map common DOMException names to actionable messages
+      const name = err.name || '';
+      let msg;
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        msg = '🚫 Microphone access denied. On iPhone: Settings → Privacy & Security → Microphone → Safari → ON. Then reload this page.';
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        msg = '🚫 No microphone found on this device.';
+      } else if (name === 'NotSupportedError' || name === 'TypeError') {
+        msg = '🚫 Microphone API blocked — page must be served over HTTPS. ' +
+              'Run on Mac: python3 -m http.server 8080, then tunnel via ngrok.';
+      } else {
+        msg = '🚫 ' + (err.message || err.name || 'Unknown microphone error');
+      }
+      setStatus(msg, 'error');
+    } finally {
+      // Always re-enable the button so the user can try again
+      if (!isRecording) btnRecord.disabled = false;
+    }
+  });
+
+  // ─── Stop & Analyze ───────────────────────────────────────────────────────────
+  btnStop.addEventListener('click', async () => {
+    btnStop.disabled = true;
+    setStep(2);
+    setStatus('Processing recording…', 'analyzing');
+
+    isRecording = false;
+    scriptNode.disconnect();
+
+    // Flatten chunks into a single Float32Array
+    const totalLen  = chunks.reduce((s, c) => s + c.length, 0);
+    const recording = new Float32Array(totalLen);
+    let offset = 0;
+    for (const c of chunks) { recording.set(c, offset); offset += c.length; }
+    const sr = audioCtx.sampleRate;
+
+    micStream.getTracks().forEach(t => t.stop());
+
+    const duration = (recording.length / sr).toFixed(1);
+    setStatus(`Recorded ${duration}s at ${sr} Hz · Detecting sync click…`, 'analyzing');
+
+    try {
+      // ── THD mode ────────────────────────────────────────────────────────────
+      if (currentMode === 'thd') {
+        setStatus('Analyse THD en cours…', 'analyzing');
+
+        // Check for sync click → 5-tone sequence path
+        const thdSync = findSyncClick(recording, sr);
+        if (thdSync !== -1) {
+          const minSeqSamples = thdSync + Math.floor(sr * (CLICK_DUR + THD_GAP_DUR + THD_FREQS.length * (THD_TONE_DUR + THD_GAP_DUR)));
+          if (recording.length < minSeqSamples) {
+            const recSec   = (recording.length / sr).toFixed(1);
+            const needSec  = (minSeqSamples / sr).toFixed(1);
+            setStatus(
+              `Enregistrement trop court pour la séquence (${recSec}s enregistrés, ${needSec}s requis). ` +
+              'Appuie sur ▶ THD Séquence sur le générateur, puis attends que <b>tous les 5 tons jouent (≥ 20 s)</b> avant Stop.',
+              'error'
+            );
+            btnRecord.disabled = false; btnStop.disabled = true; setStep(0);
+            return;
+          }
+          setStatus('Sync click détecté — analyse séquence 5 tons…', 'analyzing');
+          const seqResults = analyzeTHDSequence(recording, sr, thdSync);
+          lastTHDSeqResults = seqResults; lastTHDSingle = null;
+          drawTHDSummaryPlot(canvas, seqResults);
+          displayTHDSequenceResult(seqResults);
+          lastResult = null;
+          btnDownload.disabled = false; btnExcel.disabled = false;
+          setStep(3);
+          const okCount = seqResults.filter(r => r.ok).length;
+          const worstTHD = seqResults.filter(r => r.ok).reduce((m, r) => Math.max(m, r.thd), 0);
+          setStatus(
+            `✓ Séquence ${okCount}/5 analysée · THD max = ${worstTHD.toFixed(2)} %`,
+            worstTHD < 3 ? 'done' : 'analyzing'
+          );
+        } else {
+          // Single sustained tone
+          const thdResult = analyzeTHD(recording, sr);
+          lastTHDSingle = thdResult; lastTHDSeqResults = null;
+          drawTHDPlot(canvas, thdResult);
+          displayTHDResult(thdResult);
+          lastResult = null;
+          btnDownload.disabled = false; btnExcel.disabled = false;
+          setStep(3);
+          setStatus(
+            `✓ THD = ${thdResult.thd.toFixed(2)} % · fondamentale ${Math.round(thdResult.f0)} Hz · ${thdResult.frames} trames`,
+            thdResult.thd < 3 ? 'done' : 'analyzing'
+          );
+        }
+        return;
+      }
+
+      // ── IMD mode ─────────────────────────────────────────────────────────────
+      if (currentMode === 'imd') {
+        setStatus('Analyse IMD en cours…', 'analyzing');
+        const imdSync = findSyncClick(recording, sr);
+        if (imdSync === -1) {
+          setStatus('Sync click non détecté. Augmenter le volume du générateur et réessayer.', 'error');
+          btnRecord.disabled = false; btnStop.disabled = true; setStep(0); return;
+        }
+        const minIMDSamples = imdSync + Math.floor(sr * (CLICK_DUR + IMD_GAP_DUR + IMD_PRESETS.length * (IMD_TONE_DUR + IMD_GAP_DUR)));
+        if (recording.length < minIMDSamples) {
+          const recSec  = (recording.length / sr).toFixed(1);
+          const needSec = (minIMDSamples / sr).toFixed(1);
+          setStatus(
+            `Enregistrement trop court (${recSec}s enregistrés, ${needSec}s requis). ` +
+            'Attendre que <b>les 3 presets jouent (≥ 17 s)</b> avant Stop.',
+            'error'
+          );
+          btnRecord.disabled = false; btnStop.disabled = true; setStep(0); return;
+        }
+        const imdResults = analyzeIMDSequence(recording, sr, imdSync);
+        lastIMDSeqResults = imdResults; lastTHDSeqResults = null; lastTHDSingle = null;
+        drawIMDSummaryPlot(canvas, imdResults);
+        displayIMDSequenceResult(imdResults);
+        lastResult = null;
+        btnDownload.disabled = false; btnExcel.disabled = false;
+        setStep(3);
+        const okCount = imdResults.filter(r => r.ok).length;
+        const worstIMD = imdResults.filter(r => r.ok).reduce((m, r) => Math.max(m, r.imdSmpte), 0);
+        setStatus(`✓ IMD ${okCount}/3 analysé · IMD SMPTE max = ${worstIMD.toFixed(2)} %`,
+                  worstIMD < 3 ? 'done' : 'analyzing');
+        return;
+      }
+
+      // ── Sweep mode ───────────────────────────────────────────────────────────
+      // Find sync click
+      const syncSample = findSyncClick(recording, sr);
+      if (syncSample === -1) {
+        setStatus(
+          'Sync click not detected. Make sure the phone volume is high enough and it played through the speakers. Try again.',
+          'error'
+        );
+        btnRecord.disabled = false;
+        btnStop.disabled   = true;
+        setStep(0);
+        return;
+      }
+
+      const syncMs = (syncSample / sr * 1000).toFixed(0);
+      setStatus(`Sync click at ${syncMs} ms · Extracting sweep portion…`, 'analyzing');
+
+      // Extract sweep: starts CLICK_DUR + PAUSE_DUR after sync onset
+      const sweepOffset = Math.floor((CLICK_DUR + PAUSE_DUR) * sr);
+      const sweepStart  = syncSample + sweepOffset;
+      const sweepEnd    = Math.min(recording.length, sweepStart + Math.floor(EXTRACT_DUR * sr));
+
+      if (sweepStart >= recording.length || (sweepEnd - sweepStart) < Math.floor(SWEEP_DUR * sr * 0.8)) {
+        setStatus(
+          `Sweep was cut off (only ${((sweepEnd - sweepStart)/sr).toFixed(1)}s captured after sync). ` +
+          'Record for longer after pressing Play on the phone.',
+          'error'
+        );
+        btnRecord.disabled = false;
+        btnStop.disabled   = true;
+        setStep(0);
+        return;
+      }
+
+      const sweepSlice = recording.slice(sweepStart, sweepEnd);
+
+      setStatus('Deconvolving…', 'analyzing');
+      const invFilt = makeInverseFilter(sr);
+      const ir      = await deconvolveNative(sweepSlice, invFilt, sr);
+
+      setStatus('Computing frequency response…', 'analyzing');
+      const result = irToFreqResp(ir, sr);
+      lastResult   = result;
+      lastIR       = ir;
+      lastSRGlobal = sr;
+      currentSweepView = 'freq';
+      Object.entries(sweepViewBtnIds).forEach(([key, id]) => {
+        const btn = document.getElementById(id);
+        if (btn) btn.classList.toggle('active', key === 'freq');
+      });
+      document.getElementById('sweepViewToggle').classList.add('visible');
+
+      drawPlot(canvas, result.freqs, result.mags,
+               parseInt(smoothSel.value), cbModes.checked, cbRaw.checked);
+
+      btnDownload.disabled = false;
+      btnExcel.disabled    = false;
+      setStep(3);
+      setStatus(
+        `✓ Done · sync at ${syncMs} ms · ${result.freqs.length} bins · IR peak at ${result.peakMs} ms after sweep start`,
+        'done'
+      );
+
+    } catch (err) {
+      setStatus('Processing error: ' + err.message, 'error');
+      console.error(err);
+    } finally {
+      if (audioCtx) { audioCtx.close(); audioCtx = null; }
+      btnRecord.disabled = false;
+      btnStop.disabled   = true;
+    }
+  });
+
+  // Initial empty plot
+  setStep(0);
+  drawPlot(canvas, [], [], parseInt(smoothSel.value), cbModes.checked, cbRaw.checked);
+
+  // ─── Service Worker registration (PWA offline support) ───────────────────────
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () =>
+      navigator.serviceWorker.register('./sw.js').catch(() => {})
+    );
+  }
+  </script>
+</body>
+</html>

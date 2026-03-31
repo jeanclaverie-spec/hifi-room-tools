@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="90" fill="#0d1117"/>
+  <!-- Speaker cone -->
+  <polygon points="160,190 220,190 300,130 300,382 220,322 160,322" fill="#58a6ff"/>
+  <!-- Sound waves -->
+  <path d="M320,200 Q360,256 320,312" stroke="#58a6ff" stroke-width="18" fill="none" stroke-linecap="round"/>
+  <path d="M348,168 Q408,256 348,344" stroke="#3fb950" stroke-width="16" fill="none" stroke-linecap="round"/>
+  <path d="M376,140 Q456,256 376,372" stroke="#f0883e" stroke-width="14" fill="none" stroke-linecap="round"/>
+</svg>

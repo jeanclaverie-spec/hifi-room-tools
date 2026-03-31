@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Tone Generator">
+  <meta name="theme-color" content="#58a6ff">
+  <link rel="manifest" href="manifest-generator.json">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <title>Sweep Generator</title>
+  <style>
+    :root {
+      --bg:      #0d1117;
+      --surface: #161b22;
+      --border:  #30363d;
+      --text:    #e6edf3;
+      --muted:   #8b949e;
+      --accent:  #58a6ff;
+      --warn:    #f0883e;
+      --ok:      #3fb950;
+      --err:     #ff7b72;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      background: var(--bg); color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100dvh;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: flex-start;
+      padding: 28px 20px;
+    }
+    h1   { font-size: 1.4rem; font-weight: 600; margin-bottom: 4px; }
+    .sub { font-size: 0.82rem; color: var(--muted); margin-bottom: 28px; }
+
+    .steps {
+      width: 100%; max-width: 420px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px 16px; margin-bottom: 24px;
+      font-size: 0.84rem; line-height: 1.8; color: var(--muted);
+    }
+    .steps b { color: var(--text); }
+    .steps ol { padding-left: 18px; }
+
+    #btnPlay {
+      width: 100%; max-width: 420px;
+      padding: 18px;
+      font-size: 1.15rem; font-weight: 700;
+      border: none; border-radius: 10px;
+      background: var(--accent); color: #000;
+      cursor: pointer; transition: opacity 0.2s;
+      letter-spacing: 0.02em;
+    }
+    #btnPlay:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    #progressWrap {
+      width: 100%; max-width: 420px;
+      margin-top: 20px; display: none;
+    }
+    .prog-track {
+      width: 100%; height: 8px;
+      background: var(--border); border-radius: 4px; overflow: hidden;
+    }
+    .prog-fill {
+      height: 100%; width: 0%;
+      background: var(--accent); border-radius: 4px;
+      transition: width 0.1s linear;
+    }
+    #progLabel {
+      font-size: 0.82rem; color: var(--muted);
+      margin-top: 8px; text-align: center;
+    }
+    #status {
+      width: 100%; max-width: 420px;
+      margin-top: 16px;
+      font-size: 0.84rem; color: var(--muted);
+      text-align: center; min-height: 20px;
+    }
+    #status.playing { color: var(--warn); }
+    #status.done    { color: var(--ok);   }
+    #status.error   { color: var(--err);  }
+
+    .timeline {
+      width: 100%; max-width: 420px;
+      margin-top: 24px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 14px;
+      font-size: 0.78rem; color: var(--muted);
+    }
+    .timeline h3 { font-size: 0.82rem; color: var(--text); margin-bottom: 8px; }
+    .tl-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+    .tl-dot {
+      width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+      background: var(--border);
+    }
+    .tl-dot.active { background: var(--accent); }
+
+    .divider {
+      width: 100%; max-width: 420px;
+      border: none; border-top: 1px solid var(--border);
+      margin: 28px 0 20px;
+    }
+    .section-title {
+      width: 100%; max-width: 420px;
+      font-size: 1rem; font-weight: 600; margin-bottom: 4px;
+    }
+    .section-sub {
+      width: 100%; max-width: 420px;
+      font-size: 0.8rem; color: var(--muted); margin-bottom: 14px;
+    }
+    .thd-guide {
+      width: 100%; max-width: 420px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 14px; margin-bottom: 16px;
+      font-size: 0.82rem; line-height: 1.8; color: var(--muted);
+    }
+    .thd-guide b { color: var(--text); }
+    .thd-guide ol { padding-left: 16px; }
+    .tone-grid {
+      width: 100%; max-width: 420px;
+      display: grid; grid-template-columns: repeat(5, 1fr);
+      gap: 8px; margin-bottom: 12px;
+    }
+    .tone-btn {
+      padding: 12px 4px;
+      font-size: 0.88rem; font-weight: 700;
+      border: 1px solid var(--border); border-radius: 8px;
+      background: var(--surface); color: var(--text);
+      cursor: pointer; transition: background 0.15s, border-color 0.15s;
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+    }
+    .tone-btn span { font-size: 0.64rem; font-weight: 400; color: var(--muted); }
+    .tone-btn:hover { border-color: var(--ok); }
+    .tone-btn.active { background: var(--ok); color: #000; border-color: var(--ok); }
+    .tone-btn.active span { color: #000; }
+    #btnStopTone, #btnStopIMD {
+      width: 100%; max-width: 420px;
+      padding: 12px;
+      font-size: 0.95rem; font-weight: 700;
+      border: 1px solid var(--err); border-radius: 8px;
+      background: transparent; color: var(--err);
+      cursor: pointer; display: none;
+    }
+    .thd-ref {
+      width: 100%; max-width: 420px;
+      margin-top: 10px; font-size: 0.76rem; color: var(--muted);
+      text-align: center; line-height: 1.6;
+    }
+    #btnTHDSeq {
+      width: 100%; max-width: 420px;
+      padding: 15px;
+      font-size: 1.05rem; font-weight: 700;
+      border: none; border-radius: 10px;
+      background: var(--ok); color: #000;
+      cursor: pointer; transition: opacity 0.2s;
+      margin-top: 18px;
+    }
+    #btnTHDSeq:disabled { opacity: 0.35; cursor: not-allowed; }
+    #btnIMDSeq {
+      width: 100%; max-width: 420px;
+      padding: 15px;
+      font-size: 1.05rem; font-weight: 700;
+      border: none; border-radius: 10px;
+      background: #b56eff; color: #000;
+      cursor: pointer; transition: opacity 0.2s;
+      margin-top: 18px;
+    }
+    #btnIMDSeq:disabled { opacity: 0.35; cursor: not-allowed; }
+    .home-link {
+      align-self: flex-start;
+      font-size: 0.8rem; color: var(--muted);
+      text-decoration: none;
+      background: var(--surface); border: 1px solid var(--border);
+      padding: 5px 12px; border-radius: 6px; margin-bottom: 12px;
+    }
+    .home-link:hover { color: var(--text); border-color: var(--muted); }
+    .seq-timeline {
+      width: 100%; max-width: 420px;
+      margin-top: 14px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 14px;
+      font-size: 0.78rem; color: var(--muted);
+    }
+    .seq-timeline h3 { font-size: 0.82rem; color: var(--text); margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <a href="index.html" class="home-link">🏠 Accueil</a>
+  <h1>Sweep Generator</h1>
+  <p class="sub">Plays on phone → amp → speakers</p>
+
+  <div class="steps">
+    <ol>
+      <li><b>Connect</b> phone headphone jack → RCA/aux input on your amp</li>
+      <li><b>Set volume</b> on phone to 70–80% (high but not distorting)</li>
+      <li>Click <b>▶ Play Sweep</b> on phone <em>after</em> starting recording on laptop</li>
+      <li>Stay quiet while the sweep plays (~7 seconds)</li>
+    </ol>
+  </div>
+
+  <button id="btnPlay">▶ Play Sweep</button>
+
+  <div id="progressWrap">
+    <div class="prog-track"><div class="prog-fill" id="progFill"></div></div>
+    <div id="progLabel">Starting…</div>
+  </div>
+
+  <div id="status">Ready — tap Play Sweep when laptop is recording</div>
+
+  <div class="timeline">
+    <h3>Playback sequence</h3>
+    <div class="tl-row"><div class="tl-dot" id="dot0"></div><span>Sync click — 30 ms white-noise burst (sync marker for laptop)</span></div>
+    <div class="tl-row"><div class="tl-dot" id="dot1"></div><span>Silence — 1.2 s</span></div>
+    <div class="tl-row"><div class="tl-dot" id="dot2"></div><span>Log sweep — 5.5 s (20 Hz → 20 kHz)</span></div>
+    <div class="tl-row"><div class="tl-dot" id="dot3"></div><span>Tail — 0.8 s (room reverb decay)</span></div>
+  </div>
+
+  <hr class="divider">
+
+  <p class="section-title">Tons purs — test THD</p>
+  <p class="section-sub">Mesure near-field pour isoler distorsion ampli/enceinte</p>
+
+  <div class="thd-guide">
+    <ol>
+      <li>Volume ampli à <b>60 %</b> puis <b>80 %</b> — comparer les deux</li>
+      <li>Micro à <b>10 cm</b> du driver (pas en salle libre)</li>
+      <li><b>200 Hz</b> → woofer &nbsp;|&nbsp; <b>500–2000 Hz</b> → médium &nbsp;|&nbsp; <b>5 kHz</b> → tweeter</li>
+      <li>Dans Spectroid : harmoniques à 2×, 3× la fréquence jouée</li>
+    </ol>
+  </div>
+
+  <div class="tone-grid">
+    <button class="tone-btn" data-freq="200"  onclick="toggleTone(200,  this)">200 Hz<span>woofer</span></button>
+    <button class="tone-btn" data-freq="500"  onclick="toggleTone(500,  this)">500 Hz<span>médium</span></button>
+    <button class="tone-btn" data-freq="1000" onclick="toggleTone(1000, this)">1 kHz<span>médium</span></button>
+    <button class="tone-btn" data-freq="2000" onclick="toggleTone(2000, this)">2 kHz<span>médium</span></button>
+    <button class="tone-btn" data-freq="5000" onclick="toggleTone(5000, this)">5 kHz<span>tweeter</span></button>
+  </div>
+  <button id="btnStopTone" onclick="stopTone()">■ Arrêter le ton</button>
+
+  <div class="thd-ref">
+    Spectroid : harmonique &gt; 40 dB sous fondamental = THD &lt; 1 % (bon)<br>
+    30 dB = ~3 %&nbsp;&nbsp;|&nbsp;&nbsp;20 dB = ~10 % (audible)
+  </div>
+
+  <button id="btnTHDSeq">▶ THD Séquence — 5 tons automatique</button>
+
+  <div class="seq-timeline" id="seqTimeline" style="display:none">
+    <h3>Séquence THD (~18 s)</h3>
+    <div class="tl-row"><div class="tl-dot" id="sdot0"></div><span>Sync click (30 ms)</span></div>
+    <div class="tl-row"><div class="tl-dot" id="sdot1"></div><span>200 Hz — woofer (3 s)</span></div>
+    <div class="tl-row"><div class="tl-dot" id="sdot2"></div><span>500 Hz — médium (3 s)</span></div>
+    <div class="tl-row"><div class="tl-dot" id="sdot3"></div><span>1 kHz — médium (3 s)</span></div>
+    <div class="tl-row"><div class="tl-dot" id="sdot4"></div><span>2 kHz — médium (3 s)</span></div>
+    <div class="tl-row"><div class="tl-dot" id="sdot5"></div><span>5 kHz — tweeter (3 s)</span></div>
+  </div>
+
+  <hr class="divider">
+
+  <p class="section-title">IMD — Distorsion d'intermodulation</p>
+  <p class="section-sub">Deux tons simultanés — révèle les non-linéarités croisées</p>
+
+  <div class="thd-guide">
+    <ol>
+      <li>Volume ampli à <b>60 %</b> puis <b>80 %</b> — comparer les deux</li>
+      <li>Micro à <b>10 cm</b> du woofer (SMPTE) ou médium (Orchestre/Médium)</li>
+      <li>Jouer chaque preset manuellement, ou lancer la séquence automatique</li>
+      <li>Enregistrer et analyser dans Room Analyzer → onglet <b>Test IMD</b></li>
+    </ol>
+  </div>
+
+  <div class="tone-grid" style="grid-template-columns: repeat(3, 1fr);">
+    <button class="tone-btn" onclick="toggleIMD(0, this)">SMPTE<span>60+7k Hz</span></button>
+    <button class="tone-btn" onclick="toggleIMD(1, this)">Orchestre<span>80+1k Hz</span></button>
+    <button class="tone-btn" onclick="toggleIMD(2, this)">Médium<span>250+3k Hz</span></button>
+  </div>
+  <button id="btnStopIMD" onclick="stopIMD()">■ Arrêter le bi-ton</button>
+
+  <div class="thd-ref">
+    Ratio 4:1 (grave:aigu) — standard SMPTE 60+7k · IMD &lt; 1 % = excellent · &gt; 3 % = audible
+  </div>
+
+  <button id="btnIMDSeq">▶ IMD Séquence — 3 presets automatique</button>
+
+  <div class="seq-timeline" id="imdTimeline" style="display:none">
+    <h3>Séquence IMD (~14 s)</h3>
+    <div class="tl-row"><div class="tl-dot" id="idot0"></div><span>Sync click (30 ms)</span></div>
+    <div class="tl-row"><div class="tl-dot" id="idot1"></div><span>SMPTE 60+7k Hz (4 s)</span></div>
+    <div class="tl-row"><div class="tl-dot" id="idot2"></div><span>Orchestre 80+1k Hz (4 s)</span></div>
+    <div class="tl-row"><div class="tl-dot" id="idot3"></div><span>Médium 250+3k Hz (4 s)</span></div>
+  </div>
+
+  <script>
+  'use strict';
+
+  const F1 = 20, F2 = 20000;
+  const SWEEP_DUR    = 5.5;
+  const CLICK_DUR    = 0.030;
+  const PAUSE_DUR    = 1.200;
+  const TAIL_DUR     = 0.800;
+  const TOTAL_DUR    = CLICK_DUR + PAUSE_DUR + SWEEP_DUR + TAIL_DUR;
+
+  // ── THD sequence constants (must match room_analyzer.html) ────────────────
+  const THD_FREQS    = [200, 500, 1000, 2000, 5000];
+  const THD_TONE_DUR = 3.0;   // s per tone
+  const THD_GAP_DUR  = 0.5;   // s gap after click and between tones
+
+  function makeWhiteNoise(sr) {
+    const n = Math.floor(sr * CLICK_DUR);
+    const buf = new Float32Array(n);
+    // Short fade-in/out to avoid clicks at the click's edges (meta!)
+    const fade = Math.floor(n * 0.1);
+    for (let i = 0; i < n; i++) {
+      let amp = 1;
+      if (i < fade)       amp = i / fade;
+      else if (i > n - fade) amp = (n - i) / fade;
+      buf[i] = (Math.random() * 2 - 1) * amp * 0.8;
+    }
+    return buf;
+  }
+
+  function makeTone(sr, freq, dur) {
+    const n = Math.floor(sr * dur);
+    const buf = new Float32Array(n);
+    for (let i = 0; i < n; i++)
+      buf[i] = Math.sin(2 * Math.PI * freq * i / sr);
+    const fade = Math.floor(sr * 0.010); // 10 ms fade
+    for (let i = 0; i < fade; i++) { buf[i] *= i / fade; buf[n - 1 - i] *= i / fade; }
+    return buf;
+  }
+
+  function makeLogSweep(sr) {
+    const n = Math.floor(sr * SWEEP_DUR);
+    const L = SWEEP_DUR / Math.log(F2 / F1);
+    const buf = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / sr;
+      buf[i] = Math.sin(2 * Math.PI * F1 * L * (Math.exp(t / L) - 1));
+    }
+    // Fade in/out (5 ms each)
+    const fade = Math.floor(sr * 0.005);
+    for (let i = 0; i < fade; i++) {
+      buf[i] *= i / fade;
+      buf[n - 1 - i] *= i / fade;
+    }
+    return buf;
+  }
+
+  function activateDot(id) {
+    document.querySelectorAll('.tl-dot').forEach(d => d.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+  }
+
+  const btnPlay     = document.getElementById('btnPlay');
+  const statusEl    = document.getElementById('status');
+  const progWrap    = document.getElementById('progressWrap');
+  const progFill    = document.getElementById('progFill');
+  const progLabel   = document.getElementById('progLabel');
+
+  function setStatus(msg, cls = '') {
+    statusEl.textContent = msg;
+    statusEl.className = cls;
+  }
+
+  btnPlay.addEventListener('click', async () => {
+    stopTone();
+    btnPlay.disabled = true;
+    setStatus('Initialising audio…', 'playing');
+
+    try {
+      const ctx = new AudioContext();
+      const sr  = ctx.sampleRate;
+
+      // Build full playback buffer
+      const clickSamples = Math.floor(sr * CLICK_DUR);
+      const pauseSamples = Math.floor(sr * PAUSE_DUR);
+      const sweepSamples = Math.floor(sr * SWEEP_DUR);
+      const tailSamples  = Math.floor(sr * TAIL_DUR);
+      const total        = clickSamples + pauseSamples + sweepSamples + tailSamples;
+
+      const masterBuf = ctx.createBuffer(1, total, sr);
+      const ch        = masterBuf.getChannelData(0);
+
+      const click = makeWhiteNoise(sr);
+      const sweep = makeLogSweep(sr);
+
+      ch.set(click, 0);
+      // pauseSamples: already zeros
+      ch.set(sweep, clickSamples + pauseSamples);
+      // tailSamples: already zeros
+
+      const src = ctx.createBufferSource();
+      src.buffer = masterBuf;
+      src.connect(ctx.destination);
+
+      const startT = ctx.currentTime + 0.05;
+      src.start(startT);
+
+      // Progress animation
+      progWrap.style.display = 'block';
+      const totalMs = TOTAL_DUR * 1000;
+      const startWall = performance.now() + 50;
+
+      const phases = [
+        { label: 'Sync click…',  dot: 'dot0', end: CLICK_DUR },
+        { label: 'Silence…',     dot: 'dot1', end: CLICK_DUR + PAUSE_DUR },
+        { label: '🔊 Sweeping 20 Hz → 20 kHz…', dot: 'dot2', end: CLICK_DUR + PAUSE_DUR + SWEEP_DUR },
+        { label: 'Tail…',        dot: 'dot3', end: TOTAL_DUR },
+      ];
+
+      function animate() {
+        const elapsed = (performance.now() - startWall) / 1000;
+        const pct     = Math.min(100, (elapsed / TOTAL_DUR) * 100);
+        progFill.style.width = pct + '%';
+
+        let phase = phases[phases.length - 1];
+        for (const p of phases) { if (elapsed <= p.end) { phase = p; break; } }
+        progLabel.textContent = phase.label;
+        activateDot(phase.dot);
+        setStatus(phase.label, 'playing');
+
+        if (elapsed < TOTAL_DUR + 0.2) requestAnimationFrame(animate);
+      }
+      requestAnimationFrame(animate);
+
+      await new Promise(r => setTimeout(r, (TOTAL_DUR + 0.3) * 1000));
+
+      progFill.style.width = '100%';
+      document.querySelectorAll('.tl-dot').forEach(d => d.classList.remove('active'));
+      setStatus('✓ Done — switch to laptop to view results', 'done');
+      progLabel.textContent = 'Complete';
+
+      await ctx.close();
+      btnPlay.disabled = false;
+
+    } catch (err) {
+      setStatus('Error: ' + err.message, 'error');
+      console.error(err);
+      btnPlay.disabled = false;
+    }
+  });
+
+  // ── Tone generator ───────────────────────────────────────────
+  let toneCtx = null, toneOsc = null, toneGain = null, activeToneFreq = 0;
+  const btnStopTone = document.getElementById('btnStopTone');
+
+  function freqLabel(f) { return f >= 1000 ? (f/1000) + ' kHz' : f + ' Hz'; }
+
+  async function toggleTone(freq, btn) {
+    if (activeToneFreq === freq) { stopTone(); return; }
+    stopTone();
+    try {
+      toneCtx  = new AudioContext();
+      toneOsc  = toneCtx.createOscillator();
+      toneGain = toneCtx.createGain();
+      toneOsc.type = 'sine';
+      toneOsc.frequency.value = freq;
+      toneGain.gain.setValueAtTime(0, toneCtx.currentTime);
+      toneGain.gain.linearRampToValueAtTime(0.5, toneCtx.currentTime + 0.05);
+      toneOsc.connect(toneGain);
+      toneGain.connect(toneCtx.destination);
+      toneOsc.start();
+      activeToneFreq = freq;
+      document.querySelectorAll('.tone-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      btnStopTone.style.display = 'block';
+      setStatus('Ton pur ' + freqLabel(freq) + ' — micro à 10 cm du driver', 'playing');
+    } catch(err) {
+      setStatus('Error: ' + err.message, 'error');
+    }
+  }
+
+  function stopTone() {
+    if (toneOsc && toneCtx) {
+      toneGain.gain.linearRampToValueAtTime(0, toneCtx.currentTime + 0.05);
+      const o = toneOsc, c = toneCtx;
+      setTimeout(() => { try { o.stop(); c.close(); } catch(_) {} }, 80);
+      toneOsc = null; toneCtx = null; toneGain = null;
+    }
+    activeToneFreq = 0;
+    document.querySelectorAll('.tone-btn').forEach(b => b.classList.remove('active'));
+    btnStopTone.style.display = 'none';
+    setStatus('Ready — tap Play Sweep when laptop is recording');
+  }
+  // ── THD Sequence ─────────────────────────────────────────────────────────────
+  const btnTHDSeq   = document.getElementById('btnTHDSeq');
+  const seqTimeline = document.getElementById('seqTimeline');
+
+  function activateSeqDot(id) {
+    document.querySelectorAll('#seqTimeline .tl-dot').forEach(d => d.classList.remove('active'));
+    if (id) document.getElementById(id).classList.add('active');
+  }
+
+  btnTHDSeq.addEventListener('click', async () => {
+    stopTone();
+    btnTHDSeq.disabled = true;
+    btnPlay.disabled   = true;
+    seqTimeline.style.display = 'block';
+    activateSeqDot('sdot0');
+    setStatus('Initialising THD sequence…', 'playing');
+
+    try {
+      const ctx = new AudioContext();
+      const sr  = ctx.sampleRate;
+
+      const clickS = Math.floor(sr * CLICK_DUR);
+      const gapS   = Math.floor(sr * THD_GAP_DUR);
+      const toneS  = Math.floor(sr * THD_TONE_DUR);
+      const total  = clickS + gapS + THD_FREQS.length * (toneS + gapS);
+
+      const buf = ctx.createBuffer(1, total, sr);
+      const ch  = buf.getChannelData(0);
+      ch.set(makeWhiteNoise(sr), 0);
+      let pos = clickS + gapS;
+      for (const freq of THD_FREQS) {
+        ch.set(makeTone(sr, freq, THD_TONE_DUR), pos);
+        pos += toneS + gapS;
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      const startT = ctx.currentTime + 0.05;
+      src.start(startT);
+
+      const totalDur = total / sr;
+      const startWall = performance.now() + 50;
+
+      // Phase boundaries (seconds from start)
+      const phases = [
+        { dot: 'sdot0', label: 'Sync click…', end: CLICK_DUR + THD_GAP_DUR },
+        ...THD_FREQS.map((f, i) => ({
+          dot: `sdot${i + 1}`,
+          label: `${f >= 1000 ? f/1000 + ' kHz' : f + ' Hz'}…`,
+          end: CLICK_DUR + THD_GAP_DUR + (i + 1) * (THD_TONE_DUR + THD_GAP_DUR)
+        }))
+      ];
+
+      progWrap.style.display = 'block';
+      function animate() {
+        const elapsed = (performance.now() - startWall) / 1000;
+        progFill.style.width = Math.min(100, elapsed / totalDur * 100) + '%';
+        let phase = phases[phases.length - 1];
+        for (const p of phases) { if (elapsed <= p.end) { phase = p; break; } }
+        progLabel.textContent = phase.label;
+        activateSeqDot(phase.dot);
+        setStatus('THD séquence : ' + phase.label, 'playing');
+        if (elapsed < totalDur + 0.2) requestAnimationFrame(animate);
+      }
+      requestAnimationFrame(animate);
+
+      await new Promise(r => setTimeout(r, (totalDur + 0.3) * 1000));
+
+      progFill.style.width = '100%';
+      activateSeqDot(null);
+      setStatus('✓ Séquence THD terminée — analyser dans room_analyzer.html', 'done');
+      progLabel.textContent = 'Complet';
+      await ctx.close();
+
+    } catch (err) {
+      setStatus('Error: ' + err.message, 'error');
+      console.error(err);
+    } finally {
+      btnTHDSeq.disabled = false;
+      btnPlay.disabled   = false;
+    }
+  });
+
+  // ── IMD constants (must match room_analyzer.html) ────────────────────────────
+  const IMD_PRESETS = [
+    { f1:  60, f2:  7000, ratio: 4, label: 'SMPTE 60+7k Hz' },
+    { f1:  80, f2:  1000, ratio: 4, label: 'Orchestre 80+1k Hz' },
+    { f1: 250, f2:  3000, ratio: 4, label: 'Médium 250+3k Hz' },
+  ];
+  const IMD_TONE_DUR = 4.0;  // s per bi-tone
+  const IMD_GAP_DUR  = 0.5;  // s gap after click and between bi-tones
+
+  function makeBiTone(sr, f1, f2, ratio, dur) {
+    const n  = Math.floor(sr * dur);
+    const a1 = ratio / (ratio + 1); // louder low tone
+    const a2 = 1 / (ratio + 1);     // quieter high tone
+    const buf = new Float32Array(n);
+    for (let i = 0; i < n; i++)
+      buf[i] = a1 * Math.sin(2 * Math.PI * f1 * i / sr)
+             + a2 * Math.sin(2 * Math.PI * f2 * i / sr);
+    const fade = Math.floor(sr * 0.010);
+    for (let i = 0; i < fade; i++) { buf[i] *= i / fade; buf[n - 1 - i] *= i / fade; }
+    return buf;
+  }
+
+  // ── IMD Tone buttons ─────────────────────────────────────────────────────────
+  let imdCtx = null, imdSrc = null, activeIMDIdx = -1;
+  const btnStopIMD = document.getElementById('btnStopIMD');
+
+  function stopIMD() {
+    if (imdSrc && imdCtx) {
+      try { imdSrc.stop(); } catch(_) {}
+      imdCtx.close();
+      imdSrc = null; imdCtx = null;
+    }
+    activeIMDIdx = -1;
+    document.querySelectorAll('.tone-btn').forEach(b => b.classList.remove('active'));
+    btnStopIMD.style.display = 'none';
+    setStatus('Ready — tap Play Sweep when laptop is recording');
+  }
+
+  async function toggleIMD(idx, btn) {
+    if (activeIMDIdx === idx) { stopIMD(); return; }
+    stopIMD(); stopTone();
+    const { f1, f2, ratio, label } = IMD_PRESETS[idx];
+    try {
+      imdCtx = new AudioContext();
+      const sr  = imdCtx.sampleRate;
+      const pcm = makeBiTone(sr, f1, f2, ratio, 30); // 30 s loop
+      const buf = imdCtx.createBuffer(1, pcm.length, sr);
+      buf.getChannelData(0).set(pcm);
+      imdSrc = imdCtx.createBufferSource();
+      imdSrc.buffer = buf;
+      imdSrc.loop   = true;
+      imdSrc.connect(imdCtx.destination);
+      imdSrc.start();
+      activeIMDIdx = idx;
+      document.querySelectorAll('.tone-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      btnStopIMD.style.display = 'block';
+      setStatus(`Bi-ton ${label} — micro à 10 cm du driver`, 'playing');
+    } catch(err) {
+      setStatus('Error: ' + err.message, 'error');
+    }
+  }
+
+  // ── IMD Sequence ─────────────────────────────────────────────────────────────
+  const btnIMDSeq   = document.getElementById('btnIMDSeq');
+
+  const imdTimeline = document.getElementById('imdTimeline');
+
+  function activateIMDDot(id) {
+    document.querySelectorAll('#imdTimeline .tl-dot').forEach(d => d.classList.remove('active'));
+    if (id) document.getElementById(id).classList.add('active');
+  }
+
+  btnIMDSeq.addEventListener('click', async () => {
+    stopIMD(); stopTone();
+    btnIMDSeq.disabled = true;
+    btnPlay.disabled   = true;
+    btnTHDSeq.disabled = true;
+    imdTimeline.style.display = 'block';
+    activateIMDDot('idot0');
+    setStatus('Initialisation séquence IMD…', 'playing');
+
+    try {
+      const ctx = new AudioContext();
+      const sr  = ctx.sampleRate;
+
+      const clickS = Math.floor(sr * CLICK_DUR);
+      const gapS   = Math.floor(sr * IMD_GAP_DUR);
+      const toneS  = Math.floor(sr * IMD_TONE_DUR);
+      const total  = clickS + gapS + IMD_PRESETS.length * (toneS + gapS);
+
+      const buf = ctx.createBuffer(1, total, sr);
+      const ch  = buf.getChannelData(0);
+      ch.set(makeWhiteNoise(sr), 0);
+      let pos = clickS + gapS;
+      for (const p of IMD_PRESETS) {
+        ch.set(makeBiTone(sr, p.f1, p.f2, p.ratio, IMD_TONE_DUR), pos);
+        pos += toneS + gapS;
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      const startT = ctx.currentTime + 0.05;
+      src.start(startT);
+
+      const totalDur  = total / sr;
+      const startWall = performance.now() + 50;
+
+      const phases = [
+        { dot: 'idot0', label: 'Sync click…', end: CLICK_DUR + IMD_GAP_DUR },
+        ...IMD_PRESETS.map((p, i) => ({
+          dot: `idot${i + 1}`,
+          label: p.label + '…',
+          end: CLICK_DUR + IMD_GAP_DUR + (i + 1) * (IMD_TONE_DUR + IMD_GAP_DUR)
+        }))
+      ];
+
+      progWrap.style.display = 'block';
+      function animate() {
+        const elapsed = (performance.now() - startWall) / 1000;
+        progFill.style.width = Math.min(100, elapsed / totalDur * 100) + '%';
+        let phase = phases[phases.length - 1];
+        for (const p of phases) { if (elapsed <= p.end) { phase = p; break; } }
+        progLabel.textContent = phase.label;
+        activateIMDDot(phase.dot);
+        setStatus('IMD séquence : ' + phase.label, 'playing');
+        if (elapsed < totalDur + 0.2) requestAnimationFrame(animate);
+      }
+      requestAnimationFrame(animate);
+
+      await new Promise(r => setTimeout(r, (totalDur + 0.3) * 1000));
+
+      progFill.style.width = '100%';
+      activateIMDDot(null);
+      setStatus('✓ Séquence IMD terminée — analyser dans room_analyzer.html → Test IMD', 'done');
+      progLabel.textContent = 'Complet';
+      await ctx.close();
+
+    } catch (err) {
+      setStatus('Error: ' + err.message, 'error');
+      console.error(err);
+    } finally {
+      btnIMDSeq.disabled = false;
+      btnPlay.disabled   = false;
+      btnTHDSeq.disabled = false;
+    }
+  });
+
+  // ─── Service Worker registration (PWA offline support) ───────────────────────
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () =>
+      navigator.serviceWorker.register('./sw.js').catch(() => {})
+    );
+  }
+  </script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+{
+  "name": "HiFi Room Analyzer",
+  "short_name": "Room Analyzer",
+  "description": "Mesure de réponse en fréquence et distorsion THD pour système HiFi",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#58a6ff",
+  "orientation": "any",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Tone Generator",
+      "short_name": "Générateur",
+      "description": "Jouer sweep et tons THD",
+      "url": "./sweep_generator.html",
+      "icons": [{ "src": "icon.svg", "sizes": "any" }]
+    }
+  ]
+}
