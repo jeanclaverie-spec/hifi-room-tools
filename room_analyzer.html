@@ -820,6 +820,14 @@
     const data = recording.slice(Math.floor(0.5 * sr));
     if (data.length < Math.floor(sr * 1.5))
       throw new Error('Trop court — maintenir le ton ≥ 3 s et réessayer');
+    // Pre-check: reject if signal is too weak (would measure room hum instead of tone)
+    let rmsSum = 0;
+    for (let i = 0; i < data.length; i++) rmsSum += data[i] ** 2;
+    const dbfs = 20 * Math.log10(Math.sqrt(rmsSum / data.length) + 1e-10);
+    if (dbfs < -48)
+      throw new Error(
+        `Signal trop faible (${dbfs.toFixed(0)} dBFS) — jouer un ton sur le générateur AVANT d'appuyer sur Stop, micro à 10 cm du driver`
+      );
     return analyzeTHDCore(data, sr);
   }
 
@@ -1544,13 +1552,16 @@
 
   // ─── THD results card ─────────────────────────────────────────────────────────
   function displayTHDResult(result) {
-    const { f0, harmonics, thd } = result;
-    const vc = thd < 1 ? 'verdict-ok' : thd < 3 ? 'verdict-warn' : 'verdict-err';
-    const vt = thd < 0.5 ? 'Excellent (< 0.5 %)' :
-               thd < 1.0 ? 'Bon (< 1 %)' :
-               thd < 3.0 ? 'Acceptable — vérifier à volume élevé' :
-               thd < 10  ? 'Élevé (&gt; 3 %) — audible à fortissimo, dépanner ampli/enceinte' :
-                           'DISTORSION SÉVÈRE — problème matériel probable';
+    const { f0, harmonics, thd, signalDbfs, snrDb, isArtifact } = result;
+    const vc = isArtifact ? 'verdict-warn'
+             : thd < 1 ? 'verdict-ok' : thd < 3 ? 'verdict-warn' : 'verdict-err';
+    const vt = isArtifact
+      ? '⚠️ Artefact — signal faible : mauvais driver ou micro trop loin'
+      : thd < 0.5 ? 'Excellent (< 0.5 %)' :
+        thd < 1.0 ? 'Bon (< 1 %)' :
+        thd < 3.0 ? 'Acceptable — vérifier à volume élevé' :
+        thd < 10  ? 'Élevé (&gt; 3 %) — audible à fortissimo, dépanner ampli/enceinte' :
+                    'DISTORSION SÉVÈRE — problème matériel probable';
     const rows = harmonics.map(hk => {
       const pct = (hk.amp / (result.A1 || 1) * 100).toFixed(2);
       const col = hk.dBbelow > -30 ? '#ff7b72' : hk.dBbelow > -40 ? '#f0883e' : '#3fb950';
@@ -1559,6 +1570,12 @@
         <td style="color:${col}">${hk.dBbelow.toFixed(1)} dB</td>
         <td style="color:${col}">${pct} %</td></tr>`;
     }).join('');
+    const sigCol  = signalDbfs < -42 ? '#ff7b72' : signalDbfs < -30 ? '#f0883e' : '#3fb950';
+    const artifactWarn = isArtifact ? `
+      <div class="tip" style="border-color:var(--err);background:rgba(255,123,114,0.07);margin-top:10px">
+        <b>⚠️ Artefact détecté</b> — niveau signal ${signalDbfs.toFixed(0)} dBFS (trop faible).<br>
+        Vérifier : micro à <b>10 cm</b> du bon driver · volume ampli ≥ 60 % · ton bien audible avant Stop.
+      </div>` : '';
     document.getElementById('thdResultContent').innerHTML = `
       <div class="info">
         <h3>Résultats THD — fondamentale : ${Math.round(f0)} Hz · ${result.frames} trames moyennées</h3>
@@ -1567,7 +1584,12 @@
           <tbody>${rows}</tbody>
           <tfoot><tr><td>THD total</td><td colspan="2">${thd.toFixed(2)} %</td></tr></tfoot>
         </table>
-        <div class="verdict-badge ${vc}">${vt}</div>
+        <p style="margin-top:6px;font-size:0.8rem">
+          Niveau signal : <span style="color:${sigCol};font-weight:600">${signalDbfs.toFixed(0)} dBFS</span>
+          &nbsp;·&nbsp; SNR : ${snrDb.toFixed(0)} dB
+          <span style="color:var(--muted);font-size:0.75rem"> (vert ≥ −30 · orange −30/−42 · rouge &lt; −42 = artefact)</span>
+        </p>
+        <div class="verdict-badge ${vc}">${vt}</div>${artifactWarn}
         <p style="margin-top:8px;font-size:0.78rem;color:var(--muted)">
           Seuils : &lt;1 % = inaudible · 1–3 % = borderline · &gt;3 % = audible à fort volume.<br>
           Comparer mesure à 60 % et 80 % du volume ampli. Rouge = H &gt; −30 dB · Orange = H &gt; −40 dB · Vert = H &lt; −40 dB.
