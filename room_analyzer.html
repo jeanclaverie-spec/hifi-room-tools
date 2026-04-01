@@ -801,8 +801,10 @@
     }
     const noiseFloor  = noiseCnt > 0 ? noiseSum / noiseCnt : 0;
     const snrDb       = 20 * Math.log10(A1 / Math.max(noiseFloor, 1e-12));
-    // Artifact if signal weak AND THD high — typically wrong driver or mic too far
-    const isArtifact  = signalDbfs < -42 && thd > 3 && snrDb < 30;
+    // Artifact if signal weak — mic near wrong driver or too far
+    // Primary: signal below -55 dBFS is essentially noise floor regardless of SNR
+    // Secondary: moderate level but still weak with high THD and low SNR
+    const isArtifact  = signalDbfs < -55 || (signalDbfs < -42 && thd > 3 && snrDb < 30);
 
     const pLo = Math.max(10, f0 * 0.3), pHi = Math.min(f0 * 6.5, sr / 2 * 0.95);
     const freqBins = [], magBins = [];
@@ -1627,6 +1629,14 @@
   let isRecording  = false;
   let audioCtx     = null;
   let micStream    = null;
+  let wakeLock     = null;
+  let watchdogId   = null;
+
+  // Resume AudioContext if iOS suspends it (e.g. screen dim)
+  document.addEventListener('visibilitychange', () => {
+    if (isRecording && audioCtx && audioCtx.state === 'suspended')
+      audioCtx.resume();
+  });
 
   function setStatus(msg, cls = '') {
     statusEl.innerHTML = msg;
@@ -1827,23 +1837,45 @@
       chunks      = [];
       isRecording = true;
 
+      let lastChunkCount = 0;
       scriptNode.onaudioprocess = (e) => {
         if (isRecording)
           chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
       };
 
+      // Watchdog: detect if iOS silently stops sending audio buffers
+      watchdogId = setInterval(() => {
+        if (!isRecording) { clearInterval(watchdogId); watchdogId = null; return; }
+        if (chunks.length > 0 && chunks.length === lastChunkCount) {
+          // No new chunks — ScriptProcessorNode stalled
+          if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+          setStatus(
+            '<span class="rec-dot"></span>⚠️ <b>Perte audio iOS détectée</b> — appuyer sur l\'écran pour relancer · si persistant : Stop, fermer l\'app, relancer',
+            'recording'
+          );
+        }
+        lastChunkCount = chunks.length;
+      }, 1500);
+
       micSrc.connect(scriptNode);
       scriptNode.connect(silence);
       silence.connect(audioCtx.destination);
 
+      // Prevent screen lock during recording (iOS suspends AudioContext on screen lock)
+      try {
+        if ('wakeLock' in navigator)
+          wakeLock = await navigator.wakeLock.request('screen');
+      } catch(_) {}
+
       btnStop.disabled = false;
       setStep(1);
+      const keepOn = wakeLock ? '' : ' · <b>garder l\'écran allumé !</b>';
       if (currentMode === 'thd') {
-        setStatus('<span class="rec-dot"></span>Enregistrement… joue le ton (ou la séquence) sur sweep_generator. <b>Pour la séquence : attendre ≥ 20 s avant Stop</b>', 'recording');
+        setStatus(`<span class="rec-dot"></span>Enregistrement… joue le ton (ou la séquence) sur sweep_generator. <b>Pour la séquence : attendre ≥ 20 s avant Stop</b>${keepOn}`, 'recording');
       } else if (currentMode === 'imd') {
-        setStatus('<span class="rec-dot"></span>Enregistrement… lance la séquence IMD sur sweep_generator. <b>Attendre ≥ 17 s avant Stop</b>', 'recording');
+        setStatus(`<span class="rec-dot"></span>Enregistrement… lance la séquence IMD sur sweep_generator. <b>Attendre ≥ 17 s avant Stop</b>${keepOn}`, 'recording');
       } else {
-        setStatus('<span class="rec-dot"></span>Recording… play the sweep on the Android phone, then tap Stop &amp; Analyze', 'recording');
+        setStatus(`<span class="rec-dot"></span>Recording… play the sweep on the Android phone, then tap Stop &amp; Analyze${keepOn}`, 'recording');
       }
 
     } catch (err) {
@@ -1892,6 +1924,29 @@
       // ── THD mode ────────────────────────────────────────────────────────────
       if (currentMode === 'thd') {
         setStatus('Analyse THD en cours…', 'analyzing');
+
+        // Dropout check: if first 3s is loud but the rest is silence → iOS audio stall
+        {
+          const n3 = Math.floor(sr * 3);
+          const nRest = Math.min(recording.length - n3, Math.floor(sr * 12));
+          if (recording.length > n3 + Math.floor(sr * 2) && nRest > 0) {
+            let rms3 = 0, rmsR = 0;
+            for (let i = 0; i < n3; i++) rms3 += recording[i] ** 2;
+            for (let i = n3; i < n3 + nRest; i++) rmsR += recording[i] ** 2;
+            const db3 = 20 * Math.log10(Math.sqrt(rms3 / n3) + 1e-10);
+            const dbR = 20 * Math.log10(Math.sqrt(rmsR / nRest) + 1e-10);
+            if (db3 > -50 && dbR < -65 && db3 - dbR > 20) {
+              setStatus(
+                `⚠️ <b>Coupure audio iOS</b> : signal présent en début (${db3.toFixed(0)} dBFS) puis silence (${dbR.toFixed(0)} dBFS).<br>` +
+                'Fermer complètement l\'app (swipe up), la rouvrir et réessayer. ' +
+                'Si persistant : utiliser les <b>tons purs individuels</b> (plus stable sur iOS).',
+                'error'
+              );
+              btnRecord.disabled = false; btnStop.disabled = true; setStep(0);
+              return;
+            }
+          }
+        }
 
         // Check for sync click → 5-tone sequence path
         const thdSync = findSyncClick(recording, sr);
@@ -2039,7 +2094,9 @@
       setStatus('Processing error: ' + err.message, 'error');
       console.error(err);
     } finally {
+      if (watchdogId) { clearInterval(watchdogId); watchdogId = null; }
       if (audioCtx) { audioCtx.close(); audioCtx = null; }
+      if (wakeLock) { try { await wakeLock.release(); } catch(_) {} wakeLock = null; }
       btnRecord.disabled = false;
       btnStop.disabled   = true;
     }

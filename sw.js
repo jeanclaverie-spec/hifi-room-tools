@@ -1,7 +1,7 @@
 /* HiFi Room Analyzer — Service Worker
    Provides offline caching for all app files. */
 
-const CACHE_NAME = 'hifi-analyzer-v2';
+const CACHE_NAME = 'hifi-analyzer-v5';
 const CACHED_FILES = [
   './index.html',
   './room_analyzer.html',
